@@ -45,7 +45,7 @@ func runTests(_ b: Browser) async {
   for m in YetiView.Motion.allCases { b.blank.yeti.play(m); await pause(0.2) } // each one interrupts the last
   await pause(1.4); check(!moving(b.blank.yeti.layer), "interrupted gestures end too")
   NSApp.appearance = NSAppearance(named: .darkAqua); let night = YetiView(frame: NSRect(x: 0, y: 0, width: 50, height: 50)); b.window.contentView!.addSubview(night); await pause(0.1)
-  check(night.dark, "night drawing when born in the dark"); night.removeFromSuperview(); NSApp.appearance = nil
+  check(night.layer?.sublayers?.isEmpty == false, "the yeti draws in the dark too"); night.removeFromSuperview(); NSApp.appearance = nil
 
   // Sleep and wake
   let a = b.open(u("/one.html"), opener: nil, background: false)
@@ -132,6 +132,12 @@ func runTests(_ b: Browser) async {
   check(await d.js(probe) as? String == "passed", "with the blocker off for the site, it passes")
   b.toggleBlocker()
 
+  // Site icons that would vanish in the dark
+  func dot(_ c: NSColor) -> NSImage { let r = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 32, pixelsHigh: 32, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+    NSGraphicsContext.saveGraphicsState(); NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: r); c.setFill(); NSBezierPath(ovalIn: NSRect(x: 4, y: 4, width: 24, height: 24)).fill(); NSGraphicsContext.restoreGraphicsState()
+    let i = NSImage(size: NSSize(width: 32, height: 32)); i.addRepresentation(r); return i }
+  let black = dot(.black), red = dot(.red); check(Store.legible(black) !== black && Store.legible(red) === red, "a black site icon gets a plate in the dark; others stay as they are")
+
   // The buttons under the transparent title bar take clicks
   let top = b.window.contentView!.superview!, h = top.bounds.height
   check(top.hitTest(NSPoint(x: b.sidebar.frame.width - 24, y: h - 16)) is Sidebar.Top, "reload takes the click even under the title bar")
@@ -216,16 +222,16 @@ func runTests(_ b: Browser) async {
   // Themes and effects
   UserDefaults.standard.removeObject(forKey: "theme"); b.select(a); await until { a.web?.isLoading == false }
   let before = Look.theme.id, list = b.suggest("theme", .open)
-  check(list.count == 8 && list.allSatisfy { $0.peek != nil }, "“theme” lists the 8 themes")
-  list[2].peek?(); check(Look.theme.id == Theme.all[2].id && UserDefaults.standard.string(forKey: "theme") == nil, "moving down the list previews without saving")
+  check(list.count == 10 && list.allSatisfy { $0.peek != nil }, "“theme” lists the 10 themes")
+  list[4].peek?(); check(Look.theme.id == Theme.all[4].id && UserDefaults.standard.string(forKey: "theme") == nil, "moving down the list previews without saving")
   b.unpeek(); check(Look.theme.id == before, "giving up restores the last one")
-  check(b.suggest("theme emb", .open).first?.title == "Ember", "“theme emb” finds Ember")
-  b.tryThemes(); (b.window.firstResponder as? NSTextView)?.insertText("emb", replacementRange: NSRange(location: NSNotFound, length: 0)); await pause(0.2)
-  check(Look.theme.id == "ember", "the theme list lets you go on typing"); b.bar.hide(); check(Look.theme.id == before, "Esc restores the last theme")
+  check(b.suggest("theme for", .open).first?.title == "Forest", "“theme for” finds Forest")
+  b.tryThemes(); (b.window.firstResponder as? NSTextView)?.insertText("for", replacementRange: NSRange(location: NSNotFound, length: 0)); await pause(0.2)
+  check(Look.theme.id == "forest", "the theme list lets you go on typing"); b.bar.hide(); check(Look.theme.id == before, "Esc restores the last theme")
   check(b.effects == nil, "no effect yet, no Metal in memory")
   b.alwaysShowy = true
-  b.wear(Theme.all[2]); await until(2) { b.effects?.idle == false }
-  check(Look.theme.id == "ember" && UserDefaults.standard.string(forKey: "theme") == "ember", "choosing a theme saves it")
+  b.wear(Theme.all[4]); await until(2) { b.effects?.idle == false }
+  check(Look.theme.id == "forest" && UserDefaults.standard.string(forKey: "theme") == "forest", "choosing a theme saves it")
   check(b.effects?.idle == false && b.effects?.asleep == true, "the new theme opens over the old one"); await until(3) { b.effects?.idle == true }; check(b.effects?.idle == true, "and the effect ends")
   let cold = b.open(u("/one.html"), opener: a, background: false); await until { cold.title == "One" && cold.web?.isLoading == false }; await pause(0.3)
   b.stash(cold); await until(2) { b.effects?.idle == false }; check(cold.stashed && b.effects?.idle == false, "putting away folds the page")
@@ -236,6 +242,71 @@ func runTests(_ b: Browser) async {
   check(b.effects?.idle == true && !b.tabs.contains { $0 === cold }, "put away, bring back and close mid-effect leaves nothing behind")
   await pause(4.4); check(b.effects?.asleep == true, "at rest, Metal leaves memory")
   b.alwaysShowy = false; b.wear(Theme.all[0]); UserDefaults.standard.removeObject(forKey: "theme")
+
+  // Tab groups
+  while let t = b.tabs.first(where: { !$0.pinned }) { b.close(t, undoable: false) }
+  let g1 = b.open(u("/one.html"), opener: nil, background: false), g2 = b.open(u("/popup.html"), opener: nil, background: false), g3 = b.open(u("/long.html"), opener: nil, background: false)
+  await until { [g1, g2, g3].allSatisfy { $0.web?.isLoading == false && $0.url != nil && $0.title.count > 2 } }
+  let order = { b.tabs.filter { !$0.pinned }.map(\.title) }
+  check(order() == ["Long", "Popup", "One"], "three loose tabs, newest on top")
+  let work = b.group([g3, g1], name: "Work")
+  check(order() == ["Long", "One", "Popup"] && b.groups.count == 1, "grouping puts the tabs side by side")
+  let kid = b.open(u("/form.html"), opener: g1, background: true); check(kid.group === work && b.members(work).count == 3, "a link opened from a group stays in it")
+  b.select(g2); check(b.shown(g1), "an open group shows its tabs"); b.toggle(work); check(!b.shown(g1) && !b.shown(g3) && b.shown(g2), "a closed one hides them")
+  b.nextTab(); check(b.current?.pinned == true || b.current === g2, "the keyboard skips what is hidden")
+  b.select(g1); check(b.shown(g1) && !b.shown(g3), "a closed group still shows the tab in use"); b.toggle(work)
+  let play = b.group([g2]); check(play.hue != work.hue && play.name == "New group", "a second group takes another color")
+  b.sidebar.rename(play); (b.window.firstResponder as? NSTextView)?.insertText("Play", replacementRange: NSRange(location: 0, length: 9)); key("\r", 36); await pause(0.1)
+  check(play.name == "Play", "renamed in its own row")
+  b.join(g3, play); check(g3.group === play && order().last == "Long", "a tab changes group")
+  b.join(g3, nil); check(g3.group == nil && b.groups.count == 2, "and leaves it")
+  b.move(play, onto: g1, below: false); b.changed(); check(b.groups.first === play && b.members(work).count == 2, "a group moves whole, and never into another")
+  b.move(g3, onto: g1, below: true); b.changed(); check(g3.group === work, "a tab dropped among grouped tabs joins them")
+  b.toggle(work); b.save(now: true)
+  let gs = b.store.loadSession(); check(gs.groups?.count == 2 && gs.groups?.contains { $0.name == "Work" && !$0.open } == true && gs.tabs.filter { $0.group == work.id }.count == 3, "groups are saved with their tabs"); b.toggle(work)
+  check(b.suggest("work group", .open).contains { $0.title == "Work" }, "the box finds a group by name")
+  b.select(g1); b.togglePin(); check(g1.pinned && g1.group == nil, "a pinned tab leaves its group"); b.togglePin()
+  let m = b.members(work).count; b.close(kid); b.reopen(); check(b.members(work).count == m && b.current?.group === work, "a closed tab reopens in its group")
+  // Dragged by a real pointer: rows are found by their VoiceOver names
+  let rows = b.sidebar.scroll.documentView!
+  func middle(_ n: String) -> NSPoint? {
+    guard let e = rows.accessibilityChildren()?.compactMap({ $0 as? NSAccessibilityElement }).first(where: { $0.accessibilityLabel()?.hasPrefix(n) == true }) else { return nil }
+    let r = e.accessibilityFrameInParentSpace(); return rows.convert(NSPoint(x: r.minX + 60, y: rows.bounds.height - r.midY), to: nil)
+  }
+  func drag(_ from: String, _ to: String, _ dy: CGFloat) {
+    guard let p = middle(from), let q = middle(to) else { return check(false, "row not found: \(from) or \(to)") }
+    let e = { (t: NSEvent.EventType, y: CGFloat) in NSEvent.mouseEvent(with: t, location: NSPoint(x: p.x, y: y), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: b.window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)! }
+    for i in 1...12 { NSApp.postEvent(e(.leftMouseDragged, p.y + (q.y - dy - p.y) * CGFloat(i) / 12), atStart: false) }
+    NSApp.postEvent(e(.leftMouseUp, q.y - dy), atStart: false); rows.mouseDown(with: e(.leftMouseDown, p.y))
+  }
+  b.join(g2, nil); b.select(g2); b.changed(); let whole = b.members(work).count, mine = b.group([b.open(u("/one.html"), opener: nil, background: true)], name: "Mine")
+  drag("Popup", "Work", 8); check(g2.group === work && b.members(work).count == whole + 1, "dropped on a group's lower half, a tab goes in")
+  drag("Popup", "Work", -10); check(g2.group !== work, "on its upper half, it comes out")
+  b.move(mine, onto: b.members(work)[0], below: false); b.changed(); let first = b.groups[0]; let second = b.groups[1]
+  drag(first.name, second.name, 12); check(b.groups.map(\.name) == [second.name, first.name] && b.members(work).allSatisfy { $0.group === work }, "a dragged group changes places whole")
+  let was = work.open; drag("Work", "Work", 0); check(work.open != was, "a click without moving opens or closes it"); work.open = true
+  b.close(mine); b.join(g2, nil); let last = b.group([g2], name: "Last")
+  b.ungroup(last); check(b.groups.count == 1 && b.tabs.contains { $0 === g2 }, "ungrouping keeps the tabs")
+  let size = b.tabs.count, k = b.members(work).count; b.close(work); check(b.tabs.count == size - k && b.groups.isEmpty, "closing a group closes its tabs"); b.reopen(); check(b.groups.first === work, "and ⇧⌘T brings them back"); b.ungroup(work)
+  while let t = b.tabs.first(where: { !$0.pinned }) { b.close(t, undoable: false) }
+  for _ in 0..<2 { b.open(u("/one.html"), opener: nil, background: true) }; b.groupBySite(); check(b.groups.count == 1 && b.members(b.groups[0]).count == 2, "tabs of one site group themselves"); b.select(b.members(b.groups[0])[0])
+  b.sidebar.refresh(); check(b.sidebar.scroll.documentView?.accessibilityChildren()?.compactMap { ($0 as? NSAccessibilityElement)?.accessibilityLabel() }.contains { $0.contains("group of 2, open") } == true, "VoiceOver reads the group")
+
+  // Appearance
+  b.showAppearance(); check(Appearance.window?.isVisible == true, "⌘, opens the Appearance panel")
+  let height = b.pageBounds.height, tall = Look.row
+  Look.prefs.framed = false; Look.prefs.compact = true; Look.prefs.corners = 0; Look.prefs.accent = 6; b.restyle()
+  check(b.pageBounds.height == height + 16 && Look.row < tall && Look.card == 0 && Look.rowRadius == 2, "page, density and corners change at once")
+  check(Look.accent.usingColorSpace(.sRGB) == Group.color(6).usingColorSpace(.sRGB), "a chosen accent wins over the theme's")
+  let stored = UserDefaults.standard.data(forKey: "look").flatMap { try? JSONDecoder().decode(Look.Prefs.self, from: $0) }
+  check(stored == Look.prefs, "choices are saved"); Look.prefs.motion = false; check(Look.still, "motion can be turned off")
+  b.blank.yeti.play(.hello); check(!moving(b.blank.yeti.layer), "and then the yeti keeps still"); b.setLight(2); check(NSApp.appearance?.name == .darkAqua, "dark by choice")
+  Appearance.reset(); check(Look.prefs == Look.Prefs() && UserDefaults.standard.data(forKey: "look") == nil && NSApp.appearance == nil && b.pageBounds.height == height, "Reset goes back to the start")
+  Appearance.window?.close(); await pause(0.1); check(Appearance.window == nil, "closed, the panel leaves memory")
+  UserDefaults.standard.removeObject(forKey: "theme"); UserDefaults.standard.removeObject(forKey: "light")
+  let canvas = NSImage(size: NSSize(width: 200, height: 40)); canvas.lockFocus()
+  for _ in 0..<3000 { autoreleasepool { Look.text("⌘T and go.", Look.mono(12), Look.soft, in: NSRect(x: 0, y: 0, width: 200, height: 40)) } }
+  canvas.unlockFocus(); check(true, "3,000 monospaced lines drawn without a crash")
 
   // Session on disk
   b.save(now: true); let s = b.store.loadSession()

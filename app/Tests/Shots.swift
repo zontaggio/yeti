@@ -26,11 +26,12 @@ func runShots(_ b: Browser) async {
   await wait(7); await shoot(b, "window-\(tag)")
   if ProcessInfo.processInfo.environment["THEMES"] != nil {
     for t in Theme.all { b.peek(t); await wait(0.4); await shoot(b, "theme-\(t.id)-\(tag)") }
-    b.unpeek(); b.alwaysShowy = true; b.wear(Theme.all[2], from: NSPoint(x: 620, y: 300)); await wait(0.35); await shoot(b, "reveal-\(tag)"); await wait(1); b.wear(Theme.all[0]); await wait(1.2)
+    b.unpeek(); b.alwaysShowy = true; b.wear(Theme.all[3], from: NSPoint(x: 620, y: 300)); await wait(0.35); await shoot(b, "reveal-\(tag)"); await wait(1); b.wear(Theme.all[0]); await wait(1.2)
     b.tryThemes(); await wait(0.6); await shoot(b, "themes-\(tag)")
     if let i = b.picture(nil) { try? NSBitmapImageRep(cgImage: i).representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: ProcessInfo.processInfo.environment["SHOTS"]! + "/copy-\(tag).png")) }
     exit(0)
   }
+  Appearance.show(b); await wait(0.6); if let w = Appearance.window { await shoot(b, "appearance-\(tag)", window: w); w.close() }
   if let t = b.tabs.first(where: { !$0.pinned && $0 !== b.current && !$0.stashed }) { b.stash(t); await wait(0.36); await shoot(b, "put-away-\(tag)"); await wait(1.4) }
   let lost = b.open(URL(string: "http://127.0.0.1:9/")!, opener: nil, background: false); await wait(2.5); await shoot(b, "did-not-open-\(tag)"); b.close(lost); await wait(1.5)
   b.iceOpen = true; b.sidebar.refresh(); b.newTab(); await wait(0.8); await shoot(b, "command-bar-\(tag)")
