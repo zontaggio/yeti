@@ -1,0 +1,42 @@
+# Yeti: the spec
+A Mac browser with side tabs. Light because tabs sleep; good-looking because there is little in it.
+
+## Decisions
+| | Choice | Why | What would change it |
+|---|---|---|---|
+| Engine | the system WebKit | no engine to ship, patched by Apple | one essential task that fails only in WebKit |
+| Shell | Swift + AppKit | same memory as Rust and Go, every API | — |
+| System | macOS 26 or later | engine fixes arrive with the system | — |
+| Distribution | outside the App Store | two WebKit features it uses are private | — |
+
+## What it does
+- **Sidebar:** pinned tabs on top, loose ones below, "on ice" at the end. Drag to reorder and pin. ⌘S hides it; the left edge brings it back. While hidden, the address stays at the top.
+- **One box (⌘T, ⌘L):** tabs, history, address, search and commands. Nothing typed leaves the Mac before Return.
+- **Sleep:** after 30 min idle; 10 on low power; 5 on a memory warning; at once when critical. A pure rule in `SleepPolicy.swift`.
+- **Never sleeps:** on screen, playing sound, using camera or microphone, downloading, holding unsent text or files, talking to a popup, reached from a form or sign-in, loading, or not answering.
+- **Wakes with:** history, scroll, sessionStorage, a picture while it loads, and the same sentence in the same place. Session and sentence stay in memory; the picture is on disk, in the app's folder.
+- **On ice:** a loose tab idle for 12 h goes to the yeti. Nothing is closed.
+- **Themes:** 8, each light and dark. Moving down the list previews them; Esc gives up.
+- **Effects:** a page put away folds into the sidebar and unfolds when it comes back. A new theme opens as a circle. Nothing plays with Reduce Motion on. Metal loads on the first fold and leaves 4 s after the last.
+- **Extensions:** straight from the Chrome Web Store, with permissions explained first. With none installed, nothing loads. Yeti adds a small file to each package with Chrome APIs that WebKit lacks; not all of them exist.
+- **Also:** tracker blocker with per-site exceptions, quarantined downloads, reopen tab, find on page, zoom, print, full screen, VoiceOver, default browser, clear data.
+
+## Before it can be your only browser
+1. **Passkeys.** They need an entitlement Apple gives only to organisation accounts.
+2. **Passwords.** 1Password and Bitwarden open as extensions, but unlocking and filling are untested. Reaching the 1Password app requires a signed Yeti.
+3. **Automatic updates.** There are none.
+4. **Seven days of real use** with no backup browser: popup sign-ins, video calls, uploads, banking, Netflix.
+5. **Long sessions.** Another developer saw WebKit lose video and canvas after 17 h. Test for 48 h.
+
+## Next, in this order
+Import from Arc and Chrome · a small window to peek at links · Spaces with separate logins · the same tabs in several windows · waking on hover.
+
+## Budgets
+| | Ceiling |
+|---|---|
+| Installed app | 10 MB |
+| At rest | 45 MB |
+| Six sites, one on screen, the rest asleep | 300 MB |
+| Settings | 12 |
+
+House rule: one setting in, one setting out.
