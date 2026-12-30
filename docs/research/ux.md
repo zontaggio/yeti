@@ -97,7 +97,7 @@ The Browser Company published **no** official pixel or timing values (not publis
 |---|---|
 | Sidebar width | user-set; captures at 228, 264, 284, 298, 328 and 347 pt. Default, min and max: not found |
 | Tab row | 36 pt fill on a 41 pt pitch, 8 pt in from both sides, 12 pt continuous corner |
-| Row content | 16 pt favicon centred ~26 pt in, title at ~45 pt, 14 pt text; nested rows +16 pt |
+| Row content | 16 pt favicon centered ~26 pt in, title at ~45 pt, 14 pt text; nested rows +16 pt |
 | Row close button | 24 pt square, only on hover, 6 pt corner; fades in ~100 ms |
 | Hover on a row | ~4.5% black on light themes, no movement |
 | Press on a row | scales to 0.992 (spring, damping 0.5, response 0.2 s); the tab switches on press, not release |
@@ -113,8 +113,8 @@ The Browser Company published **no** official pixel or timing values (not publis
 | Settle spring (measured on the Library page) | stiffness ~935, damping ~61, no overshoot, starts from release speed |
 | Command bar | appears and disappears in one frame |
 | New active tab out of view | list scrolls just enough, ~0.22 s |
-| Theme | two-colour gradient over a blurred desktop, separate intensity and grain; in one light theme 25% intensity, blur radius 40 |
-| Before a page paints | black or white by appearance, no white flash; toolbar colour remembered per tab |
+| Theme | two-color gradient over a blurred desktop, separate intensity and grain; in one light theme 25% intensity, blur radius 40 |
+| Before a page paints | black or white by appearance, no white flash; toolbar color remembered per tab |
 | Auto-archive | 12 h (default), 24 h, 7 days, 30 days |
 | Closing a pin | first press unloads it and keeps it ("Close and Keep Pinned"), a second action archives it |
 
@@ -161,7 +161,7 @@ Opening (inference): Arc's feel with light memory and battery. Zen misses batter
 4. Cmd+T: one box for open tabs, history, address, search.
 5. One small temporary window that does the job of both Peek and Little Arc.
 6. The same tabs in every window.
-7. Calm look: page card, one theme colour, changes under ~170 ms, no white flash.
+7. Calm look: page card, one theme color, changes under ~170 ms, no white flash.
 8. No account, no AI, nothing that switches off remotely.
 
 **Cut**: Live Folders, calendar preview, Easels and notes, Boosts, AI and chat, screenshot styling, library page, deep nesting, a top-tabs mode.

@@ -11,18 +11,21 @@ A Mac browser with side tabs. Light because tabs sleep; good-looking because the
 
 ## What it does
 - **Sidebar:** pinned tabs on top, loose ones below, "on ice" at the end. Drag to reorder and pin. ⌘S hides it; the left edge brings it back. While hidden, the address stays at the top.
+- **Groups:** a name, one of 8 colors, open or closed. A closed group still shows the tab in use. Drag tabs in and out, or the whole group. Pinned tabs have no group. A group ends with its last tab.
 - **One box (⌘T, ⌘L):** tabs, history, address, search and commands. Nothing typed leaves the Mac before Return.
 - **Sleep:** after 30 min idle; 10 on low power; 5 on a memory warning; at once when critical. A pure rule in `SleepPolicy.swift`.
 - **Never sleeps:** on screen, playing sound, using camera or microphone, downloading, holding unsent text or files, talking to a popup, reached from a form or sign-in, loading, or not answering.
 - **Wakes with:** history, scroll, sessionStorage, a picture while it loads, and the same sentence in the same place. Session and sentence stay in memory; the picture is on disk, in the app's folder.
 - **On ice:** a loose tab idle for 12 h goes to the yeti. Nothing is closed.
-- **Themes:** 8, each light and dark. Moving down the list previews them; Esc gives up.
+- **Themes:** 10, each light and dark. Moving down the list previews them; Esc gives up.
+- **Appearance (⌘,):** theme, light or dark, accent, background, corners, density, page frame, page tint, motion. Each change shows at once; Reset undoes them all.
+- **The yeti:** one flat shape in the text color, two eyes in the accent. He shuts them while he keeps tabs. No other expression.
 - **Effects:** a page put away folds into the sidebar and unfolds when it comes back. A new theme opens as a circle. Nothing plays with Reduce Motion on. Metal loads on the first fold and leaves 4 s after the last.
 - **Extensions:** straight from the Chrome Web Store, with permissions explained first. With none installed, nothing loads. Yeti adds a small file to each package with Chrome APIs that WebKit lacks; not all of them exist.
 - **Also:** tracker blocker with per-site exceptions, quarantined downloads, reopen tab, find on page, zoom, print, full screen, VoiceOver, default browser, clear data.
 
 ## Before it can be your only browser
-1. **Passkeys.** They need an entitlement Apple gives only to organisation accounts.
+1. **Passkeys.** They need an entitlement Apple gives only to organization accounts.
 2. **Passwords.** 1Password and Bitwarden open as extensions, but unlocking and filling are untested. Reaching the 1Password app requires a signed Yeti.
 3. **Automatic updates.** There are none.
 4. **Seven days of real use** with no backup browser: popup sign-ins, video calls, uploads, banking, Netflix.
