@@ -1,10 +1,11 @@
 import AppKit
 
 struct SavedTab: Codable {
-  var id: UUID, title: String, url: URL?, home: URL?, stashed: Bool, seen: Date, state: Data?
+  var id: UUID, title: String, url: URL?, home: URL?, stashed: Bool, seen: Date, state: Data?, group: UUID? = nil
 }
+struct SavedGroup: Codable { var id: UUID, name: String, hue: Int, open: Bool }
 struct Session: Codable {
-  var tabs: [SavedTab] = [], current: UUID?, sidebarWidth: Double = 244, frame: String?
+  var tabs: [SavedTab] = [], current: UUID?, sidebarWidth: Double = 244, frame: String?, groups: [SavedGroup]?
 }
 struct Visit: Codable { var url: URL, title: String, count: Int, last: Date }
 
@@ -81,7 +82,19 @@ final class Store {
   func icon(_ host: String) -> NSImage? {
     if let i = iconCache[host] { return i }
     guard !host.isEmpty, let i = NSImage(contentsOf: iconFile(host)) else { return nil }
-    iconCache[host] = i; return i
+    let shown = Self.legible(i); iconCache[host] = shown; return shown
+  }
+  /// A black mark on nothing disappears in the dark, so there it gets a light plate.
+  static func legible(_ i: NSImage) -> NSImage {
+    guard let r = i.representations.first as? NSBitmapImageRep, r.hasAlpha else { return i }
+    var ink = 0, light = 0
+    for y in 0..<r.pixelsHigh { for x in 0..<r.pixelsWide { if let c = r.colorAt(x: x, y: y)?.usingColorSpace(.sRGB), c.alphaComponent > 0.5 { ink += 1; if max(c.redComponent, c.greenComponent, c.blueComponent) > 0.45 { light += 1 } } } }
+    guard ink > 0, light * 10 < ink, ink * 100 < r.pixelsHigh * r.pixelsWide * 95 else { return i }
+    return NSImage(size: NSSize(width: 16, height: 16), flipped: false) { b in
+      let dark = NSAppearance.currentDrawing().bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+      if dark { NSColor(white: 0.93, alpha: 1).setFill(); NSBezierPath(roundedRect: b, xRadius: 4, yRadius: 4).fill() }
+      i.draw(in: dark ? b.insetBy(dx: 1.5, dy: 1.5) : b); return true
+    }
   }
   func fetchIcon(_ url: URL, host: String, done: @escaping () -> Void) {
     if host.isEmpty || iconAsked.contains(host) { return }
@@ -96,7 +109,7 @@ final class Store {
       NSGraphicsContext.restoreGraphicsState()
       guard let png = rep.representation(using: .png, properties: [:]) else { return }
       try? png.write(to: iconFile(host))
-      DispatchQueue.main.async { self.iconCache[host] = NSImage(data: png); done() }
+      DispatchQueue.main.async { self.iconCache[host] = NSImage(data: png).map(Self.legible); done() }
     }.resume()
   }
 }

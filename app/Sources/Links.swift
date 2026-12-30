@@ -45,6 +45,12 @@ enum Links {
     guard let h = url?.host() else { return url?.scheme ?? "" }
     return h.hasPrefix("www.") ? String(h.dropFirst(4)) : h
   }
+  /// "docs.github.com" → "Github", for a name nobody typed.
+  static func short(_ host: String) -> String {
+    let p = host.split(separator: "."); guard p.count > 1, !p.allSatisfy({ $0.allSatisfy(\.isNumber) }) else { return host }
+    let two = p.count > 2 && p[p.count - 1].count == 2 && p[p.count - 2].count <= 3 // co.uk, com.br
+    return p[p.count - (two ? 3 : 2)].capitalized
+  }
 }
 
 /// Third-party requests to pure tracking and ad hosts. Short on purpose: WebKit enforces it, no script runs in the page.

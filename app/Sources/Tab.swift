@@ -18,6 +18,7 @@ final class Tab: NSObject {
   var home: URL?            // set = pinned; the address a pin goes back to
   var stashed = false       // resting on ice
   var seen = Date()
+  var group: Group?
   weak var opener: Tab?
   var popup = false         // made by window.open, so it may still talk to its opener
   unowned let app: Browser
@@ -44,7 +45,7 @@ final class Tab: NSObject {
     self.init(app, url: s.url, title: s.title, id: s.id)
     home = s.home; stashed = s.stashed; seen = s.seen; state = s.state
   }
-  var saved: SavedTab { SavedTab(id: id, title: title, url: url, home: home, stashed: stashed, seen: seen, state: state ?? (web?.interactionState as? Data)) }
+  var saved: SavedTab { SavedTab(id: id, title: title, url: url, home: home, stashed: stashed, seen: seen, state: state ?? (web?.interactionState as? Data), group: group?.id) }
 
   // MARK: page life
 
