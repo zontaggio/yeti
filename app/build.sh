@@ -9,7 +9,7 @@ swiftc -swift-version 5 -default-isolation MainActor -target arm64-apple-macosx2
 xcrun metal -mmacosx-version-min=26.0 -Os Sources/Sheet.metal -o "$A/Contents/Resources/default.metallib"
 [ "$1" = tests ] || strip -x "$A/Contents/MacOS/Yeti"
 sed "s/app.yeti.browser/app.yeti.$(echo $N | tr A-Z a-z)/" Info.plist > "$A/Contents/Info.plist"
-cp ../art/astra/Yeti.icns "$A/Contents/Resources/"
+cp ../art/mark/Yeti.icns "$A/Contents/Resources/"
 # SIGN="Apple Development" ./build.sh signs with your own certificate. 1Password only trusts a signed browser.
 codesign -s "${SIGN:--}" --force "$A" 2>/dev/null
 du -sh "$A" | cut -f1
