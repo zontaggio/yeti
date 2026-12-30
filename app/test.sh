@@ -1,0 +1,52 @@
+#!/bin/sh
+# Builds the test app and runs it against a local server, with its own throwaway data folder.
+set -e
+cd "$(dirname "$0")"; [ -n "$NOBUILD" ] || ./build.sh tests >/dev/null # NOBUILD=1: test an app already built, on another Mac
+W=$(mktemp -d); trap 'kill $SRV 2>/dev/null; rm -rf "$W"' EXIT
+mkdir "$W/www" "$W/home"
+python3 - "$W/www" <<'P'
+import sys,os
+d=sys.argv[1]
+w=lambda n,t,b:open(f'{d}/{n}','w').write(f'<!doctype html><meta charset=utf-8><title>{t}</title>{b}')
+w('one.html','One','<p>one</p>')
+w('popup.html','Popup','<p>popup</p>')
+w('form.html','Form','<textarea></textarea>')
+w('long.html','Long','<script>addEventListener("message",e=>window.got=e.data)</script>'+''.join(f'<p id=p{i}>Paragraph number {i}: '+' '.join(f'word{i}x{j}' for j in range(90))+'</p>' for i in range(120)))
+import wave,struct,math
+w('sound.html','Sound','<audio loop src=t.wav></audio>')
+with wave.open(f'{d}/t.wav','wb') as f: # a real tone, too quiet to hear
+    f.setnchannels(1);f.setsampwidth(2);f.setframerate(22050);f.writeframes(b''.join(struct.pack('<h',int(40*math.sin(i/8))) for i in range(22050*4)))
+import json,hashlib,stat
+x=f'{d}/ext'; os.mkdir(x); W=lambda n,t:open(f'{x}/{n}','w').write(t)
+W('manifest.json',json.dumps(dict(manifest_version=3,name='Test',version='1.0',permissions=['storage','nativeMessaging','notifications','tabs'],host_permissions=['http://127.0.0.1/*'],background=dict(service_worker='bg.js'),action=dict(default_popup='pop.html'),options_ui=dict(page='pop.html'),commands=dict(hi=dict(suggested_key=dict(default='Alt+Shift+J'),description='hi')),content_scripts=[dict(matches=['http://127.0.0.1/*'],js=['cs.js'])])))
+W('bg.js',"""chrome.notifications.onClicked.addListener(()=>{});
+chrome.commands.onCommand.addListener(c=>chrome.storage.local.set({cmd:c}));
+chrome.runtime.onMessage.addListener((m,s,done)=>{
+  if(m.ask=='native'){const p=chrome.runtime.connectNative('app.yeti.echo');p.onMessage.addListener(r=>done({r,id:chrome.runtime.id}));p.postMessage({hi:'café'});return true}
+  if(m.ask=='once'){chrome.runtime.sendNativeMessage('app.yeti.echo',{one:1}).then(r=>done(r),e=>done({error:String(e)}));return true}
+  if(m.ask=='foreign'){chrome.runtime.sendNativeMessage('app.yeti.foreign',{one:1}).then(r=>done(r),e=>done({error:String(e)}));return true}
+  if(m.ask=='tabs'){chrome.tabs.query({}).then(t=>done(t.length));return true}
+  if(m.ask=='cmd'){chrome.storage.local.get('cmd').then(v=>done(v.cmd));return true}});""")
+W('cs.js',"addEventListener('ask',async e=>{const r=await chrome.runtime.sendMessage({ask:e.detail});document.documentElement.setAttribute('r-'+e.detail,JSON.stringify(r))});document.documentElement.setAttribute('ext','yes')")
+W('pop.html','<!doctype html><html><head><title>Options</title></head><body style="width:200px">hi<script src=pop.js></script></body></html>'); W('pop.js','document.body.append(chrome.runtime.id)')
+xid=''.join(chr(97+int(c,16)) for c in hashlib.sha256(x.encode()).hexdigest()[:32])
+h=os.path.dirname(d)+'/home/NativeMessagingHosts'; os.makedirs(h); echo=h+'/echo.py'
+open(echo,'w').write("""#!/usr/bin/python3
+import sys,struct,json
+while True:
+    n=sys.stdin.buffer.read(4)
+    if len(n)<4: break
+    m=json.loads(sys.stdin.buffer.read(struct.unpack('<I',n)[0])); o=json.dumps({'echo':m,'origin':sys.argv[1]}).encode()
+    sys.stdout.buffer.write(struct.pack('<I',len(o))+o); sys.stdout.buffer.flush()
+"""); os.chmod(echo,0o755)
+for n,o in (('app.yeti.echo',xid),('app.yeti.foreign','a'*32)): json.dump(dict(name=n,type='stdio',path=echo,allowed_origins=[f'chrome-extension://{o}/']),open(f'{h}/{n}.json','w'))
+open(f'{d}/file.zip','wb').write(os.urandom(5000))
+P
+PORT=$(python3 -c 'import socket;s=socket.socket();s.bind(("127.0.0.1",0));print(s.getsockname()[1])')
+python3 -m http.server "$PORT" --bind 127.0.0.1 -d "$W/www" >/dev/null 2>&1 & SRV=$!
+sleep 0.5
+# A link clicked in another app, with Yeti closed: macOS starts it and hands over the link
+mkdir "$W/cold"; open -n --env YETI_HOME="$W/cold" --env COLD="$W/link" -a "$PWD/build/YetiTests.app" "http://127.0.0.1:$PORT/one.html"
+for i in 1 2 3 4 5 6 7 8 9 10; do [ -f "$W/link" ] && break; sleep 1; done
+[ "$(cat "$W/link" 2>/dev/null)" = "http://127.0.0.1:$PORT/one.html" ] && echo "ok    a link clicked elsewhere starts the closed app" || { echo "FAIL  a link clicked elsewhere with the app closed"; exit 1; }
+YETI_HOME="$W/home" WWW="$W/www" PORT=$PORT perl -e 'alarm 150; exec @ARGV' build/YetiTests.app/Contents/MacOS/Yeti
