@@ -1,8 +1,27 @@
 import AppKit
 
-/// Every size, colour and duration lives here.
+/// Every size, color and duration lives here.
 enum Look {
-  static let inset: CGFloat = 8, card: CGFloat = 10, row: CGFloat = 34, gap: CGFloat = 2, rowRadius: CGFloat = 9
+  static let pad: CGFloat = 8, gap: CGFloat = 2
+  static var inset: CGFloat { prefs.framed ? 8 : 0 }
+  static var card: CGFloat { prefs.framed ? [0, 10, 18][prefs.corners] : 0 }
+  static var row: CGFloat { prefs.compact ? 28 : 34 }
+  static var tall: CGFloat { prefs.compact ? 40 : 46 }  // the tab in use
+  static var rowRadius: CGFloat { [2, 8, 14][prefs.corners] }
+  /// The person's own choices, on top of any theme.
+  struct Prefs: Codable, Equatable {
+    var accent: Int?                        // nil follows the theme
+    var flat = false, compact = false, framed = true, tint = true, motion = true
+    var corners = 1                         // square, soft, round
+  }
+  static var prefs: Prefs = UserDefaults.standard.data(forKey: "look").flatMap { try? JSONDecoder().decode(Prefs.self, from: $0) } ?? Prefs() {
+    didSet { paints = Paints(theme); if prefs == Prefs() { UserDefaults.standard.removeObject(forKey: "look") } else { UserDefaults.standard.set(try? JSONEncoder().encode(prefs), forKey: "look") } }
+  }
+  /// Nothing moves: by the Mac's setting or by ours.
+  static var still: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion || !prefs.motion }
+  /// Kept for good: on macOS 27.2 a monospaced system font that nobody holds can crash CoreText while it draws.
+  static func mono(_ size: CGFloat) -> NSFont { if let f = monos[size] { return f }; let f = NSFont.monospacedSystemFont(ofSize: size, weight: .regular); monos[size] = f; return f }
+  private static var monos: [CGFloat: NSFont] = [:]
   static let side: ClosedRange<CGFloat> = 190...380
   static let slide = 0.11
   static func dyn(_ l: Int, _ d: Int, _ a: CGFloat = 1) -> NSColor {
@@ -26,12 +45,12 @@ enum Look {
     let frame, frameEnd, page, raised, ink, soft, accent, selected, hover, line: NSColor
     init(_ t: Theme) {
       let l = t.light, d = t.dark
-      frame = dyn(l.frameTop, d.frameTop); frameEnd = dyn(l.frameBottom, d.frameBottom); page = dyn(l.page, d.page); raised = dyn(l.raised, d.raised)
-      ink = dyn(l.ink, d.ink); soft = dyn(l.soft, d.soft); accent = dyn(l.accent, d.accent); selected = dyn(l.selected, d.selected)
+      frame = dyn(l.frameTop, d.frameTop); frameEnd = Look.prefs.flat ? frame : dyn(l.frameBottom, d.frameBottom); page = dyn(l.page, d.page); raised = dyn(l.raised, d.raised)
+      ink = dyn(l.ink, d.ink); soft = dyn(l.soft, d.soft); accent = Look.prefs.accent.map(Group.color) ?? dyn(l.accent, d.accent); selected = dyn(l.selected, d.selected)
       hover = dyn(l.ink, d.ink, 0.07); line = dyn(l.ink, d.ink, 0.12)
     }
   }
-  /// Two halves of the page colour and the accent, for lists.
+  /// Two halves of the page color and the accent, for lists.
   static func swatch(_ t: Theme) -> NSImage {
     NSImage(size: NSSize(width: 16, height: 16), flipped: false) { r in
       let o = NSBezierPath(ovalIn: r.insetBy(dx: 0.5, dy: 0.5)); o.addClip()
@@ -53,7 +72,7 @@ enum Look {
   }
 }
 
-/// The window behind everything: the theme's two colours, a breath of the page's own, and a little grain.
+/// The window behind everything: the theme's two colors, a breath of the page's own, and a little grain.
 final class Backdrop: Panel {
   var tint: NSColor? { didSet { needsDisplay = true } }
   private let fade = CAGradientLayer(), grain = CALayer()
@@ -72,7 +91,7 @@ final class Backdrop: Panel {
     fade.colors = [mix(Look.frame), mix(Look.frameEnd)]
     // Core Animation puts y = 0 at the top of a flipped view's layer.
     fade.startPoint = CGPoint(x: 0.5, y: 0); fade.endPoint = CGPoint(x: 0.5, y: 1)
-    let g = night ? Look.theme.dark.grain : Look.theme.light.grain
+    let g = Look.prefs.flat ? 0 : night ? Look.theme.dark.grain : Look.theme.light.grain
     if g > 0, grain.backgroundColor == nil { grain.backgroundColor = NSColor(patternImage: NSImage(cgImage: Self.tile, size: NSSize(width: Self.tile.width / 2, height: Self.tile.height / 2))).cgColor }
     grain.opacity = Float(g); grain.isHidden = g == 0
     CATransaction.commit()

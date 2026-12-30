@@ -30,7 +30,7 @@ final class EffectsView: NSView {
     mask.add(a, forKey: "reveal"); self.done = done; end(after: Self.revealTime)
   }
 
-  private var calm: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+  private var calm: Bool { Look.still }
   /// `page` is where the picture lies flat; `slot` is where it goes.
   private func play(_ img: CGImage, _ page: NSRect, _ slot: NSRect, back: Bool, _ then: @escaping () -> Void) {
     finish()
