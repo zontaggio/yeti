@@ -13,13 +13,33 @@
 - **One box for everything (⌘T):** tabs, history, addresses, search and commands.
 - **10 themes**, light and dark, plus your own accent, corners, density, background and page frame. Press ⌘, and watch the window change.
 - **Chrome Web Store extensions**, with permissions explained before you install.
-- **A built-in tracker blocker.** No account, no telemetry, no AI.
+- **Blocks ads and trackers** with the full [EasyList and EasyPrivacy](https://easylist.to), kept up to date.
+- **Private windows**, bookmarks, history, and import from Arc, Chrome or a bookmarks file.
+- **Your AI agent can use it.** There is no AI inside. Claude Code, Codex or a script gets a group of tabs of its own.
+- **Updates itself** from signed releases. No account, no telemetry.
 
 ![Tab groups in the sidebar](docs/photos/window-dark.png)
 
 ![The 10 themes, light and dark](docs/photos/themes.png)
 
 <img src="docs/photos/appearance-light.png" width="420" alt="The Appearance panel">
+
+## For agents
+Turn on **Agents › Let agents connect**, then copy the setup from the same menu. For Claude Code it is one line:
+
+```sh
+claude mcp add --scope user yeti -- /Applications/Yeti.app/Contents/MacOS/Yeti mcp
+```
+
+![An agent asks the person to sign in, and waits](docs/photos/agent-dark.png)
+
+- **Its tabs have none of your sign-ins.** To let it use a site as you, drag a tab into its group. That lends one site. It can read; before it presses or types, Yeti asks you.
+- **It works out of sight** while you keep your tab. When it needs you, it brings up the page with a Done button.
+- **Stop it with one click** on its group. The group's menu shows what it did.
+- **Nine small tools**, near 1,000 tokens in all. After an action it gets only what changed.
+- **No MCP? Use the shell:** `Yeti do open example.com`.
+
+[Why it works this way, and its limits](docs/research/agents.md).
 
 ## How much it weighs
 Mac mini M6, medians of 3 rounds, against Chrome with a clean profile:
@@ -32,7 +52,10 @@ Mac mini M6, medians of 3 rounds, against Chrome with a clean profile:
 
 With four of the six sites asleep, Yeti went down to 208 MB. [Method, limits and every round](docs/research/bench.md).
 
-## Run it
+## Get it
+[Download the latest release](https://github.com/zontaggio/yeti/releases/latest) and drag Yeti to Applications. It needs Apple Silicon and macOS 26 or later. It is not notarized by Apple, so the first time macOS refuses to open it: go to **System Settings › Privacy & Security** and choose **Open Anyway**.
+
+## Build it
 You need Apple Silicon, macOS 26 or later, and Xcode 27 with the Metal Toolchain.
 
 ```sh
@@ -51,12 +74,16 @@ You need Apple Silicon, macOS 26 or later, and Xcode 27 with the Metal Toolchain
 | `Extensions.swift` | installs and updates extensions, and connects them to Mac apps |
 | `Effects.swift`, `Sheet.metal` | the fold and the theme circle |
 | `Theme.swift`, `Look.swift`, `Appearance.swift` | colors, sizes and the panel that changes them |
+| `Agents.swift`, `Agent.swift` | let agents in, and what each may do |
+| `AgentTools.swift`, `AgentPage.swift`, `Bridge.swift` | the nine tools, how a page is read, and `Yeti mcp` |
+| `Blocker.swift`, `Filters.swift` | the blocker, and EasyList turned into WebKit's rules |
+| `Import.swift`, `Updates.swift`, `Endurance.swift` | import, signed updates, and staying healthy for days |
 | `Yeti.swift` | the yeti: one shape and two eyes |
 
-More: [research](docs/RESEARCH.md) · [spec](docs/SPEC.md) · [engine](docs/research/engine.md) · [photos](docs/photos) · [the mark](art/mark)
+More: [research](docs/RESEARCH.md) · [spec](docs/SPEC.md) · [engine](docs/research/engine.md) · [agents](docs/research/agents.md) · [photos](docs/photos) · [the mark](art/mark)
 
 ## Not yet
-This is version 0.1. It lacks passkeys and automatic updates, and has not had long daily use. Not every Chrome extension works, because WebKit does not have all the APIs.
+This is version 0.2. It lacks passkeys, and has not had long daily use. The blocker does not remove YouTube's ads. Import from Arc was tested only with a made-up profile. Not every Chrome extension works, because WebKit does not have all the APIs.
 
 1Password installs and opens, but unlocking, filling and connecting to its Mac app are untested. That connection [needs a signed browser](https://support.1password.com/additional-browsers/) in Applications:
 
@@ -65,4 +92,4 @@ SIGN="Apple Development" ./app/build.sh && cp -R app/build/Yeti.app /Application
 ```
 
 ## License
-[MIT](LICENSE). Yeti is not affiliated with Google, 1Password or The Browser Company.
+[MIT](LICENSE). The filter lists are fetched from [EasyList](https://easylist.to) under their own license and are not part of this repository. Yeti is not affiliated with Google, 1Password or The Browser Company.

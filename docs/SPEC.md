@@ -22,17 +22,22 @@ A Mac browser with side tabs. Light because tabs sleep; good-looking because the
 - **The yeti:** one flat shape in the text color, two eyes in the accent. He shuts them while he keeps tabs. No other expression.
 - **Effects:** a page put away folds into the sidebar and unfolds when it comes back. A new theme opens as a circle. Nothing plays with Reduce Motion on. Metal loads on the first fold and leaves 4 s after the last.
 - **Extensions:** straight from the Chrome Web Store, with permissions explained first. With none installed, nothing loads. Yeti adds a small file to each package with Chrome APIs that WebKit lacks; not all of them exist.
-- **Also:** tracker blocker with per-site exceptions, quarantined downloads, reopen tab, find on page, zoom, print, full screen, VoiceOver, default browser, clear data.
+- **Blocker:** EasyList, EasyPrivacy and the list for the Mac's language, refreshed every 4 days and compiled by a separate process that then ends. A short built-in list covers the first minutes. One click turns it off for a site.
+- **Private windows (⇧⌘N):** their own cookies, in memory. No history, no saved session, no extensions.
+- **Import:** pinned tabs, spaces and folders from Arc; bookmarks and history from Chrome and its relatives; any bookmarks file.
+- **Agents:** off by default. Each works in a group and a cookie jar of its own, and is asked about by name. A tab dragged into its group is lent for one site: it can read, and asks before it acts. See [agents.md](research/agents.md).
+- **Updates:** a signed list in the GitHub release. Yeti checks the signature, sets the new copy aside and swaps it in as it quits. Only copies in Applications do this.
+- **Long sessions:** WebKit's graphics process is renewed before it runs out of surfaces, when nothing is playing. A page that keeps crashing is stopped, not reloaded forever.
+- **Also:** quarantined downloads, reopen tab, find on page, zoom, print, full screen, VoiceOver, default browser, clear data.
 
 ## Before it can be your only browser
 1. **Passkeys.** They need an entitlement Apple gives only to organization accounts.
 2. **Passwords.** 1Password and Bitwarden open as extensions, but unlocking and filling are untested. Reaching the 1Password app requires a signed Yeti.
-3. **Automatic updates.** There are none.
-4. **Seven days of real use** with no backup browser: popup sign-ins, video calls, uploads, banking, Netflix.
-5. **Long sessions.** Another developer saw WebKit lose video and canvas after 17 h. Test for 48 h.
+3. **Seven days of real use** with no backup browser: popup sign-ins, video calls, uploads, banking, Netflix.
+4. **Long sessions.** Another developer saw WebKit lose video and canvas after 17 h. The protection is in; the 48 h test is not finished.
 
 ## Next, in this order
-Import from Arc and Chrome · a small window to peek at links · Spaces with separate logins · the same tabs in several windows · waking on hover.
+A small window to peek at links · Spaces with separate logins · the same tabs in several windows · waking on hover.
 
 ## Budgets
 | | Ceiling |

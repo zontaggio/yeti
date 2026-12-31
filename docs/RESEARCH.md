@@ -7,6 +7,7 @@
 - The entries of all **157** Arc replacements listed by [byearc](https://byearc.com/), one by one.
 - Engine and platform, from primary sources: [engine.md](research/engine.md).
 - What people loved and used in Arc and Dia: [ux.md](research/ux.md).
+- How agents use browsers, and what goes wrong: [agents.md](research/agents.md).
 - Measurements made on this machine: [bench.md](research/bench.md).
 
 ## What changed our minds
@@ -38,7 +39,7 @@
 Ideas, not code: nothing was copied from these projects.
 
 ## What we turned down
-AI, accounts, telemetry, notes, easels, a terminal, live folders, a theme editor, a store of our own, two engines.
+An AI of our own (yours can come in, see [agents.md](research/agents.md)), accounts, telemetry, notes, easels, a terminal, live folders, a theme editor, a store of our own, two engines.
 
 ## Name and mascot
 - None of the 157 is called **Yeti**. The closest is **Yab** ("Yet Another Browser"), which weakens the joke a little, not the name.
