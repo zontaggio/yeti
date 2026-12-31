@@ -165,7 +165,7 @@ final class Extensions: NSObject, WKWebExtensionControllerDelegate {
     // A page gets its extensions when it is made, so pages older than the first extension are made again.
     if first { for t in app.tabs where t.awake { t.renew() } }
     app.sidebar.refresh(); app.pageChanged()
-    if old == nil { app.sidebar.say("\(r.name) chegou") }
+    if old == nil { app.sidebar.say("\(r.name) is ready") }
   }
   private func agree(_ r: Record, icon: NSImage?, again: Bool) async -> Bool {
     let q = NSAlert(); q.messageText = again ? "\(r.name) asks for more access" : "Add \(r.name) to Yeti?"

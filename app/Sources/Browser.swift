@@ -50,7 +50,7 @@ final class Browser: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuIt
     #if TESTS
     let env = ProcessInfo.processInfo.environment
     if let f = env["COLD"] { Task { try? await Task.sleep(for: .seconds(2)); try? (current?.url?.absoluteString ?? "nothing").write(toFile: f, atomically: true, encoding: .utf8); exit(0) }; return }
-    Task { if env["SHOTS"] != nil { await runShots(self) } else if env["REAL"] != nil { await runReal(self) } else if env["BENCH"] != nil { await runBench(self) } else if env["SOAK"] != nil { await runSoak(self) } else { await runTests(self) } }
+    Task { if env["SITES"] != nil { await runSites(self) } else if env["SHOTS"] != nil { await runShots(self) } else if env["REAL"] != nil { await runReal(self) } else if env["BENCH"] != nil { await runBench(self) } else if env["SOAK"] != nil { await runSoak(self) } else { await runTests(self) } }
     #endif
   }
   private var early: [URL] = []  // the link that starts the app arrives before there is a window
