@@ -39,9 +39,10 @@ final class Agent {
     guard h == o.site || h.hasSuffix("." + o.site) else { throw Oops("This tab was lent for \(o.site) and is now at \(h). Open \(h) yourself, with as_user if it needs the user’s sign-in.") }
   }
   private func number(_ t: Tab) -> Int { if let n = numbers[t.id] { return n }; let n = (numbers.values.max() ?? 0) + 1; numbers[t.id] = n; return n }
-  private func find(_ a: [String: Any]) throws -> Tab {
+  private func find(_ a: [String: Any], asking: Bool = false) throws -> Tab {
     let l = tabs, n = (a["tab"] as? NSNumber)?.intValue
     guard let t = n == nil ? l.first(where: { $0.id == last }) ?? l.last : l.first(where: { numbers[$0.id] == n }) else { throw Oops(l.isEmpty ? "You have no tab yet: open one." : "No tab \(n ?? 0). Yours: \(l.map { String(number($0)) }.joined(separator: ", ")).") }
+    if t.handed, !asking { throw Oops("The user is busy in that tab. Call ask_user again to go on waiting.") } // what they type there is not to be watched
     last = t.id; try allowed(t); return t
   }
   private func make(_ u: URL, loan: Loan?) -> Tab {
@@ -136,7 +137,7 @@ final class Agent {
       guard let u = Links.resolve(s), ["http", "https"].contains(u.scheme?.lowercased()), u.user() == nil else { throw Oops("Only web addresses open here.") }
       let host = Links.host(u); var t: Tab
       if a["as_user"] as? Bool == true {
-        _ = try await permit("open " + host, "Let \(name) use \(host) as you?", "It will see what you see there, signed in as you. Before it presses or types anything, Yeti asks again.", ["Allow", "Don’t Allow"])
+        _ = try await permit("open " + host, "Let \(name) use \(host) as you?", "It wants to open \(u.absoluteString.prefix(200))\n\nIt will see what you see there, signed in as you, and can move around that site. Before it presses or types anything, Yeti asks again.", ["Allow", "Don’t Allow"])
         t = make(u, loan: Loan(host))
       } else if a["tab"] != nil {
         t = try find(a); if let o = loans[t.id], !(host == o.site || host.hasSuffix("." + o.site)) { throw Oops("That tab is the user’s, lent for \(o.site) only. Leave out tab to open \(host) in your own.") }
@@ -180,7 +181,7 @@ final class Agent {
       let r: Result<Any, Error>? = await within(40) { done in w.callAsyncJavaScript("const r=await(async()=>{\(code)\n})();return r===undefined?'undefined':typeof r=='string'?r:JSON.stringify(r)??String(r)", arguments: [:], in: nil, in: .page) { done($0) } }
       switch r { case .success(let v)?: return Reply(text: String("\(v)".prefix(12000)) + said(t)); case .failure(let e)?: throw Oops((e as NSError).userInfo["WKJavaScriptExceptionMessage"] as? String ?? e.localizedDescription); case nil: throw Oops("The script did not finish in 40 s.") }
     case "ask_user":
-      let t = try find(a), what = String((a["what"] as? String ?? "").prefix(140)), k = "ask \(t.id)"; try await ready(t)
+      let t = try find(a, asking: true), what = String((a["what"] as? String ?? "").prefix(140)), k = "ask \(t.id)"; try await ready(t)
       if answers[k] == nil, asking.insert(k).inserted { app.select(t); t.handed = true; if !NSApp.isActive { NSApp.requestUserAttention(.criticalRequest) }; note("needs you"); app.plea.show("\(name): \(what)") { [weak self, weak t] in t?.handed = false; self?.asking.remove(k); self?.answers[k] = 0 } }
       for _ in 0..<500 where answers[k] == nil && !stopped { try? await Task.sleep(for: .seconds(0.1)) }
       guard answers.removeValue(forKey: k) != nil else { throw Oops("The user is not done yet. Make the same call again to go on waiting.") }

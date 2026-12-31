@@ -90,7 +90,7 @@ func agentTests(_ b: Browser, _ base: String, _ check: (Bool, String) -> Void) a
 
   // Handing over
   async let hand = c.use("ask_user", ["what": "Sign in, please"]); await until { !b.plea.isHidden }; check(b.current?.jar != nil && !b.plea.isHidden, "it can ask the person to do something"); if let d = ProcessInfo.processInfo.environment["AGENTSHOT"] { setenv("SHOTS", d, 1); await pause(0.6); await shoot(b, "agent-light") }
-  b.plea.press(); let handed = await hand; check(handed.text.contains("is done") && b.plea.isHidden, "and goes on when they press Done")
+  let peek = await c.use("read"); check(peek.bad && peek.text.contains("busy"), "nobody watches while the person types"); b.plea.press(); let handed = await hand; check(handed.text.contains("is done") && b.plea.isHidden, "and goes on when they press Done")
   b.save(now: true); let saved = b.store.loadSession(); check(!saved.tabs.contains { $0.url?.path == "/two.html" }, "its tabs are not saved"); check(b.store.search(["two"], limit: 9).isEmpty, "nor in the history")
 
   // From a shell
