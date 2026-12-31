@@ -187,6 +187,19 @@ func runTests(_ b: Browser) async {
   d.go(URL(string: "http://127.0.0.1:9/")!); await until { d.failure != nil }; d.go(u("/popup.html")); await until { d.title == "Popup" }; await pause(0.3)
   check(d.failure == nil && b.blank.isHidden, "navigating as it fails leaves nothing on top")
 
+  // Long sessions: a page that keeps crashing, and a graphics process renewed only when nobody would notice
+  typealias F = Endurance.Facts
+  check(!Endurance.renew(F(surfaces: 9_999, away: 1e6)) && Endurance.renew(F(surfaces: 10_000, away: 300)) && !Endurance.renew(F(surfaces: 14_499, away: 60)) && Endurance.renew(F(surfaces: 14_500, away: 60)), "graphics are renewed at 10,000 surfaces after 5 min away, at 14,500 after one")
+  check(!Endurance.renew(F(surfaces: 16_000, away: 1e6, busy: true)) && !Endurance.renew(F(surfaces: 16_000, away: 1e6, last: 3599)), "never over sound or a call, nor twice in an hour")
+  b.select(a); await until { a.web?.isLoading == false }
+  let g0 = a.web.flatMap(Endurance.graphics); check(g0 != nil && Endurance.surfaces(of: g0!) > 0, "surfaces are counted: \(g0.map(Endurance.surfaces) ?? -1)")
+  let mark = await a.js("window.alive=1;return 1") as? Int, done = await Browser.endurance.check(pretend: 20_000, away: 600)
+  await until { a.web.flatMap(Endurance.graphics).map { $0 != g0 } == true }
+  check(done && mark == 1 && a.web.flatMap(Endurance.graphics) != g0, "a new graphics process takes over"); check(await a.js("return window.alive") as? Int == 1, "and the page never noticed")
+  check(await Browser.endurance.check(pretend: 20_000, away: 600) == false, "the second time waits an hour")
+  if let w = a.web { for i in 1...3 { let n = w.value(forKey: "_webProcessIdentifier") as? Int32 ?? 0; if n > 0 { kill(n, SIGKILL) }; if i < 3 { await until { (w.value(forKey: "_webProcessIdentifier") as? Int32 ?? 0) != n && a.title == "Long" && !w.isLoading }; await pause(0.3); check(a.failure == nil, "crash \(i): the page comes back alone") } } }
+  await until { a.failure != nil }; check(a.failure == "This page keeps crashing.", "crash 3 in a minute: it stops and says so"); b.reload(); await until { a.failure == nil && a.title == "Long" }; check(a.failure == nil, "reload tries again")
+
   // Clearing data leaves no picture, icon or history behind
   let z = b.open(u("/long.html"), opener: nil, background: false); await until { z.title == "Long" && z.web?.isLoading == false }
   b.select(a); _ = await z.trySleep(pressure: .warning); z.seen = .distantPast; _ = await z.trySleep(pressure: .warning)

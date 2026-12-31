@@ -8,6 +8,10 @@ final class Browser: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuIt
   func screenFrame(for c: WKWebExtensionContext) -> CGRect { window.screen?.frame ?? .null }
   func focus(for c: WKWebExtensionContext, completionHandler done: @escaping ((any Error)?) -> Void) { window.makeKeyAndOrderFront(nil); done(nil) }
 
+  /// Every window. The first keeps tabs and history.
+  static var all: [Browser] { [browser] }
+  static let endurance = Endurance()
+
   let store = Store(), engine = Engine()
   private(set) lazy var extensions = Extensions(self)
   var window: NSWindow!
@@ -46,7 +50,7 @@ final class Browser: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuIt
     #if TESTS
     let env = ProcessInfo.processInfo.environment
     if let f = env["COLD"] { Task { try? await Task.sleep(for: .seconds(2)); try? (current?.url?.absoluteString ?? "nothing").write(toFile: f, atomically: true, encoding: .utf8); exit(0) }; return }
-    Task { if env["SHOTS"] != nil { await runShots(self) } else if env["REAL"] != nil { await runReal(self) } else if env["BENCH"] != nil { await runBench(self) } else { await runTests(self) } }
+    Task { if env["SHOTS"] != nil { await runShots(self) } else if env["REAL"] != nil { await runReal(self) } else if env["BENCH"] != nil { await runBench(self) } else if env["SOAK"] != nil { await runSoak(self) } else { await runTests(self) } }
     #endif
   }
   private var early: [URL] = []  // the link that starts the app arrives before there is a window
@@ -283,6 +287,7 @@ final class Browser: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuIt
       let t = Timer(timeInterval: 60, repeats: true) { [weak self] _ in self?.sweep(.normal) }
       t.tolerance = 15; RunLoop.main.add(t, forMode: .common); timer = t
     } else if !need { timer?.invalidate(); timer = nil }
+    Self.endurance.pagesChanged(Self.all.contains { $0.tabs.contains(where: \.awake) })
   }
   func sweep(_ p: Pressure) {
     // Loose tabs left alone for half a day go on ice. Nothing is closed.

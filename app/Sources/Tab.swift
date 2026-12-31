@@ -27,7 +27,7 @@ final class Tab: NSObject {
   private var state: Data?, session: Data?, reading: String?
   private var watch: [NSKeyValueObservation] = []
   private var curtain: NSImageView?
-  private var sleeping = false
+  private var sleeping = false, crashes: [Date] = []
   var typed = false, fromForm = false, downloads = 0
   private(set) var failure: String?  // why the page did not open
   private var emptyPage: WKNavigation?   // the one we load under that message
@@ -234,14 +234,21 @@ extension Tab: WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
     liftCurtain()
     // Cancelled, or turned into a download: nothing went wrong.
     if e.code == NSURLErrorCancelled || (e.domain == "WebKitErrorDomain" && e.code == 102) { return }
-    let u = (e.userInfo[NSURLErrorFailingURLErrorKey] as? URL) ?? url ?? URL(string: "about:blank")!
+    fail(w, e.localizedDescription, at: e.userInfo[NSURLErrorFailingURLErrorKey] as? URL)
+  }
+  private func fail(_ w: WKWebView, _ why: String, at u: URL?) {
     // An empty page keeps the address, reload and history working; the app draws the message over it.
-    failure = e.localizedDescription
-    emptyPage = w.loadSimulatedRequest(URLRequest(url: u), responseHTML: "<!doctype html><meta charset=utf-8><title>It didn’t open</title>")
+    failure = why
+    emptyPage = w.loadSimulatedRequest(URLRequest(url: u ?? url ?? URL(string: "about:blank")!), responseHTML: "<!doctype html><meta charset=utf-8><title>It didn’t open</title>")
     app.failureChanged(self)
   }
   func webView(_ w: WKWebView, didFail n: WKNavigation!, withError e: Error) { liftCurtain() }
-  func webViewWebContentProcessDidTerminate(_ w: WKWebView) { if app.current === self { w.reload() } else { state = w.interactionState as? Data; close(); app.tabChanged(self) } }
+  func webViewWebContentProcessDidTerminate(_ w: WKWebView) {
+    guard app.current === self else { state = w.interactionState as? Data; close(); return app.tabChanged(self) }
+    // Once is bad luck; three times in a minute is the page, and reloading for ever would only heat the Mac.
+    crashes = crashes.filter { $0.timeIntervalSinceNow > -60 } + [Date()]
+    if crashes.count < 3 { w.reload() } else { crashes = []; fail(w, "This page keeps crashing.", at: url) }
+  }
   func webView(_ w: WKWebView, didReceive c: URLAuthenticationChallenge, completionHandler done: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
     let m = c.protectionSpace.authenticationMethod
     guard m == NSURLAuthenticationMethodHTTPBasic || m == NSURLAuthenticationMethodHTTPDigest else { return done(.performDefaultHandling, nil) }
