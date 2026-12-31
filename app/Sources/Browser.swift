@@ -8,11 +8,16 @@ final class Browser: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuIt
   func screenFrame(for c: WKWebExtensionContext) -> CGRect { window.screen?.frame ?? .null }
   func focus(for c: WKWebExtensionContext, completionHandler done: @escaping ((any Error)?) -> Void) { window.makeKeyAndOrderFront(nil); done(nil) }
 
-  /// Every window. The first keeps tabs and history.
-  static var all: [Browser] { [browser] }
+  /// Every window. The first keeps tabs and history; the others are private and keep nothing.
+  static var all: [Browser] { [browser] + secrets }
+  static var secrets: [Browser] = []
   static let endurance = Endurance()
 
-  let store = Store(), engine = Engine()
+  let store: Store, engine = Engine()
+  /// A private window's cookies and site data. They live in memory and die with it.
+  let jar: WKWebsiteDataStore?
+  var secret: Bool { jar != nil }
+  init(secret: Bool = false) { store = secret ? Store(beside: browser.store) : Store(); jar = secret ? .nonPersistent() : nil; super.init() }
   private(set) lazy var extensions = Extensions(self)
   var window: NSWindow!
   var tabs: [Tab] = []
@@ -53,6 +58,13 @@ final class Browser: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuIt
     Task { if env["SITES"] != nil { await runSites(self) } else if env["SHOTS"] != nil { await runShots(self) } else if env["REAL"] != nil { await runReal(self) } else if env["BENCH"] != nil { await runBench(self) } else if env["SOAK"] != nil { await runSoak(self) } else { await runTests(self) } }
     #endif
   }
+  @objc func newPrivateWindow() {
+    let b = Browser(secret: true); Self.secrets.append(b)
+    b.engine.app = b; b.buildWindow(nil)
+    let near = (Front.shared.active.window ?? window).frame; b.window.setFrame(near.offsetBy(dx: 28, dy: -28), display: false)
+    b.window.appearance = NSAppearance(named: .darkAqua); b.window.title = "Yeti, private"
+    b.blank.yeti.resting = true; b.sidebar.refresh(); b.showPage(); b.window.makeKeyAndOrderFront(nil)
+  }
   private var early: [URL] = []  // the link that starts the app arrives before there is a window
   func application(_ a: NSApplication, open urls: [URL]) {
     guard window != nil else { early += urls; return }
@@ -60,13 +72,21 @@ final class Browser: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuIt
   }
   func applicationShouldHandleReopen(_ a: NSApplication, hasVisibleWindows v: Bool) -> Bool { window.makeKeyAndOrderFront(nil); return true }
   func applicationShouldTerminate(_ a: NSApplication) -> NSApplication.TerminateReply {
-    guard !downloads.isEmpty else { return .terminateNow }
-    let q = NSAlert(); q.messageText = "A download is in progress"; q.informativeText = "Quitting now stops it."; q.addButton(withTitle: "Stay"); q.addButton(withTitle: "Quit")
-    return q.runModal() == .alertFirstButtonReturn ? .terminateCancel : .terminateNow
+    Self.all.contains { !$0.downloads.isEmpty && $0.staysForDownloads("Quit") } ? .terminateCancel : .terminateNow
   }
+  private func staysForDownloads(_ leave: String) -> Bool {
+    let q = NSAlert(); q.messageText = "A download is in progress"; q.informativeText = "Leaving now stops it."; q.addButton(withTitle: "Stay"); q.addButton(withTitle: leave)
+    return q.runModal() == .alertFirstButtonReturn
+  }
+  func windowShouldClose(_ w: NSWindow) -> Bool { !secret || downloads.isEmpty || !staysForDownloads("Close") }
   func applicationWillTerminate(_ n: Notification) { terminating = true; save(now: true) }
   /// Closing the window lets every page that may sleep go to sleep.
-  func windowWillClose(_ n: Notification) { if !terminating { let c = current; current = nil; c?.web?.removeFromSuperview(); showPage(); sweep(.critical); lastShown = c } }
+  func windowWillClose(_ n: Notification) {
+    if secret { // everything it held goes; the object itself waits for WebKit's last answers
+      tabs.forEach { $0.forget() }; tabs = []; current = nil; closed = []; Self.secrets.removeAll { $0 === self }
+      DispatchQueue.main.asyncAfter(deadline: .now() + 30) { _ = self }; return
+    }
+    if !terminating { let c = current; current = nil; c?.web?.removeFromSuperview(); showPage(); sweep(.critical); lastShown = c } }
   func windowDidBecomeKey(_ n: Notification) { if current == nil, let c = lastShown { lastShown = nil; if tabs.contains(where: { $0 === c }) { select(c) } } }
   private weak var lastShown: Tab?
 
@@ -154,8 +174,8 @@ final class Browser: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuIt
   private func act(_ m: YetiView.Motion) { sidebar.act(m); if !blank.isHidden, blank.state == .start { blank.yeti.play(m) } }
   private func label() {
     let id = Extensions.storeID(current?.url)
-    offer.isHidden = id == nil || extensions.has(id!)
-    window.title = current?.name ?? "Yeti"
+    offer.isHidden = secret || id == nil || extensions.has(id!)
+    window.title = secret ? "Yeti, private" : current?.name ?? "Yeti"
     notch.stringValue = current.map { ($0.url?.scheme == "http" && $0.failure == nil ? "Not secure · " : "") + $0.host } ?? ""
   }
 
@@ -178,11 +198,12 @@ final class Browser: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuIt
     Look.theme = t; restyle()
   }
   /// Colors or sizes changed: everything on screen follows.
-  func restyle() {
+  func restyle() { Self.all.filter { $0.window != nil }.forEach { $0.recolor() }; Appearance.refresh() }
+  private func recolor() {
     card.layer?.cornerRadius = Look.card; if root.bounds.width > 0 { place(animated: false) }; retint()
     card.fill = Look.page; card.stroke = Look.line; floating.stroke = Look.line; notch.textColor = Look.soft
     root.needsDisplay = true; floating.needsDisplay = true; blank.needsDisplay = true; blank.yeti.needsDisplay = true; sidebar.keeper?.needsDisplay = true; offer.needsDisplay = true
-    sidebar.refresh(); bar.repaint(); Appearance.refresh()
+    sidebar.refresh(); bar.repaint()
   }
   func wear(_ t: Theme, from p: NSPoint? = nil) {
     UserDefaults.standard.set(t.id, forKey: "theme")
@@ -341,6 +362,13 @@ final class Browser: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuIt
     let hit = { (s: String) in words.allSatisfy { s.lowercased().contains($0) } }
     let tabItem = { (x: Tab) in CommandBar.Item(icon: "square.on.square", image: self.store.icon(x.host), title: x.name, detail: x.stashed ? "on ice" : "open tab") { self.select(x) } }
     if words.isEmpty { return others.sorted { $0.seen > $1.seen }.prefix(6).map(tabItem) }
+    if words[0] == "history" || words[0] == "bookmarks" {
+      let rest = Array(words.dropFirst())
+      var l = words[0] == "history" ? store.search(rest, limit: 10, latest: true).map { v in place(v.url, v.title, "clock", Self.ago.localizedString(for: v.last, relativeTo: Date()), mode) }
+        : store.bookmarks(rest, limit: 10).map { place($0.url, $0.title, "star", Links.host($0.url), mode) }
+      if !rest.isEmpty, let u = Links.resolve(t) { l.append(.init(icon: "magnifyingglass", image: nil, title: t, detail: "search") { [self] in open(u, opener: nil, background: false) }) }
+      if !l.isEmpty { return l }
+    }
     if words[0] == "theme" || words[0] == "themes" {
       let name = words.dropFirst().joined(separator: " "), l = Theme.all.filter { name.isEmpty || $0.name.lowercased().contains(name) }
       if !l.isEmpty { return l.map { x in .init(icon: "circle", image: Look.swatch(x), title: x.name, detail: x.id == (kept ?? Look.theme).id ? "in use" : "theme", run: { self.wear(x) }, peek: { self.peek(x) }) } }
@@ -358,14 +386,17 @@ final class Browser: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuIt
       let strong = others.contains { $0.host.hasPrefix(t.lowercased()) } && search
       out = (strong ? open + [go] : [go] + open) + cmds
     }
-    let seen = Set(others.compactMap { $0.url?.absoluteString })
-    for v in store.search(words, limit: 8) where !seen.contains(v.url.absoluteString) && out.count < 8 {
-      out.append(.init(icon: "clock", image: store.icon(Links.host(v.url)), title: v.title.isEmpty ? v.url.absoluteString : v.title, detail: Links.host(v.url)) { [self] in
-        if mode == .edit, let c = current { engine.ready { c.go(v.url); self.showPage() } } else { open(v.url, opener: nil, background: false) }
-      })
-    }
+    var seen = Set(others.compactMap { $0.url?.absoluteString })
+    for b in store.bookmarks(words, limit: 3) where seen.insert(b.url.absoluteString).inserted { out.append(place(b.url, b.title, "star", "bookmark", mode)) }
+    for v in store.search(words, limit: 8) where !seen.contains(v.url.absoluteString) && out.count < 8 { out.append(place(v.url, v.title, "clock", Links.host(v.url), mode)) }
     return Array(out.prefix(8))
   }
+  private func place(_ u: URL, _ title: String, _ icon: String, _ detail: String, _ mode: CommandBar.Mode) -> CommandBar.Item {
+    .init(icon: icon, image: store.icon(Links.host(u)), title: title.isEmpty ? u.absoluteString : title, detail: detail) { [self] in
+      if mode == .edit, let c = current { engine.ready { c.go(u); self.showPage() } } else { open(u, opener: nil, background: false) }
+    }
+  }
+  private static let ago: RelativeDateTimeFormatter = { let f = RelativeDateTimeFormatter(); f.locale = Locale(identifier: "en_US"); f.unitsStyle = .short; return f }()
   private var commands: [CommandBar.Item] {
     func c(_ i: String, _ t: String, _ k: String, _ s: Selector) -> CommandBar.Item { .init(icon: i, image: nil, title: t, detail: k) { [self] in _ = perform(s) } }
     return [c("pin", current?.pinned == true ? "Unpin tab" : "Pin tab", "⌘D", #selector(togglePin)), c("moon.zzz", "Put tab on ice", "⌥⌘W", #selector(stashCurrent)),
@@ -373,6 +404,8 @@ final class Browser: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuIt
       c("shield", unblocked.contains(current?.host ?? "") ? "Turn blocker on for this site" : "Turn blocker off for this site", "", #selector(toggleBlocker)),
       c("text.magnifyingglass", "Find on this page", "⌘F", #selector(findInPage)), c("printer", "Print", "⌘P", #selector(printPage)),
       c("rectangle.3.group", "Group this tab", "⌃⌘G", #selector(groupCurrent)), c("rectangle.3.group", "Group tabs by site", "", #selector(groupBySite)),
+      c("star", store.marked(current?.url) ? "Remove bookmark" : "Bookmark this page", "⇧⌘D", #selector(toggleBookmark)), c("star", "Bookmarks…", "⌥⌘B", #selector(showBookmarks)), c("clock", "History…", "⌘Y", #selector(showHistory)),
+      c("eye.slash", "New private window", "⇧⌘N", #selector(newPrivateWindow)),
       c("paintpalette", "Change theme…", "", #selector(tryThemes)), c("slider.horizontal.3", "Appearance…", "⌘,", #selector(showAppearance)), c("puzzlepiece.extension", "Browse extensions", "", #selector(findExtensions)), c("puzzlepiece.extension", "Add extension from a file…", "", #selector(addExtensionFile)),
       c("house", "Make Yeti the default browser", "", #selector(makeDefault)), c("trash", "Clear history and site data", "", #selector(clearData))] + extensions.list.map { x in .init(icon: "puzzlepiece.extension", image: extensions.icon(x.context), title: x.record.name, detail: "extension") { [self] in extensions.perform(x.context) } }
   }
@@ -396,6 +429,12 @@ final class Browser: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuIt
   @objc func goBack() { current?.back() }
   @objc func goForward() { current?.web?.goForward() }
   @objc func togglePin() { guard let c = current else { return }; c.home = c.pinned ? nil : c.url; changed() }
+  @objc func toggleBookmark() {
+    guard let u = current?.url, u.scheme?.hasPrefix("http") == true else { return }
+    if store.marked(u) { store.unmark(u); sidebar.say("Bookmark removed") } else { store.mark([Bookmark(url: u, title: current!.name)]); sidebar.say("Bookmarked. Find it with ⌘T") }
+  }
+  @objc func showBookmarks() { bar.show(.open, text: "bookmarks ") }
+  @objc func showHistory() { bar.show(.open, text: "history ") }
   @objc func stashCurrent() { if let c = current, !c.pinned { stash(c) } }
   @objc func copyLink() { if let u = current?.url { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(Links.clean(u).absoluteString, forType: .string); sidebar.say("Link copied") } }
   @objc func zoomIn() { current?.web?.pageZoom *= 1.1 }
@@ -416,13 +455,14 @@ final class Browser: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuIt
   @objc func toggleBlocker() {
     guard let c = current, !c.host.isEmpty else { return }
     if unblocked.remove(c.host) == nil { unblocked.insert(c.host) }
-    UserDefaults.standard.set(Array(unblocked), forKey: "unblocked")
+    if !secret { UserDefaults.standard.set(Array(unblocked), forKey: "unblocked") }
     if let w = c.web { engine.apply(to: w, host: c.host); w.reload() }
   }
-  @objc func findExtensions() { open(URL(string: "https://chromewebstore.google.com/category/extensions")!, opener: nil, background: false) }
-  @objc func addExtensionFile() { extensions.addFromFile() }
+  @objc func findExtensions() { browser.window.makeKeyAndOrderFront(nil); browser.open(URL(string: "https://chromewebstore.google.com/category/extensions")!, opener: nil, background: false) }
+  @objc func addExtensionFile() { browser.extensions.addFromFile() }
   @objc func makeDefault() { NSWorkspace.shared.setDefaultApplication(at: Bundle.main.bundleURL, toOpenURLsWithScheme: "http") { _ in }; NSWorkspace.shared.setDefaultApplication(at: Bundle.main.bundleURL, toOpenURLsWithScheme: "https") { _ in } }
   @objc func clearData() {
+    if secret { return browser.clearData() } // here there is nothing to clear
     let q = NSAlert(); q.messageText = "Clear history and site data?"; q.informativeText = "You will be signed out of every site. This cannot be undone. Your tabs stay."; q.addButton(withTitle: "Clear"); q.addButton(withTitle: "Cancel")
     q.beginSheetModal(for: window) { [self] r in
       guard r == .alertFirstButtonReturn else { return }
@@ -445,6 +485,7 @@ final class Browser: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuIt
     switch i.action {
     case #selector(pickTheme(_:)): i.state = Theme.all[i.tag].id == Look.theme.id ? .on : .off; return true
     case #selector(pickLight(_:)): i.state = UserDefaults.standard.integer(forKey: "light") == i.tag ? .on : .off; return true
+    case #selector(toggleBookmark): i.title = store.marked(current?.url) ? "Remove bookmark" : "Bookmark this page"; return current?.url != nil
     case #selector(goBack): return current?.canGoBack == true
     case #selector(goForward): return current?.web?.canGoForward == true
     case #selector(reopen): return !closed.isEmpty
@@ -458,11 +499,11 @@ final class Browser: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuIt
   private func makeMenu() -> NSMenu {
     let main = NSMenu()
     func menu(_ t: String, _ items: [NSMenuItem]) { let i = NSMenuItem(), m = NSMenu(title: t); items.forEach(m.addItem); i.submenu = m; main.addItem(i) }
-    func me(_ t: String, _ s: Selector, _ k: String, _ mod: NSEvent.ModifierFlags = .command, tag: Int = 0) -> NSMenuItem { let i = NSMenuItem(title: t, action: s, keyEquivalent: k); i.keyEquivalentModifierMask = mod; i.target = self; i.tag = tag; return i }
+    func me(_ t: String, _ s: Selector, _ k: String, _ mod: NSEvent.ModifierFlags = .command, tag: Int = 0) -> NSMenuItem { let i = NSMenuItem(title: t, action: s, keyEquivalent: k); i.keyEquivalentModifierMask = mod; i.target = Front.shared; i.tag = tag; return i }
     func sys(_ t: String, _ s: Selector, _ k: String, _ mod: NSEvent.ModifierFlags = .command) -> NSMenuItem { let i = NSMenuItem(title: t, action: s, keyEquivalent: k); i.keyEquivalentModifierMask = mod; return i }
     let up = String(UnicodeScalar(NSUpArrowFunctionKey)!), down = String(UnicodeScalar(NSDownArrowFunctionKey)!)
     menu("Yeti", [sys("About Yeti", #selector(NSApplication.orderFrontStandardAboutPanel(_:)), ""), .separator(), me("Appearance…", #selector(showAppearance), ","), .separator(), me("Make default browser…", #selector(makeDefault), ""), me("Clear history and site data…", #selector(clearData), ""), .separator(), sys("Hide Yeti", #selector(NSApplication.hide(_:)), "h"), sys("Quit", #selector(NSApplication.terminate(_:)), "q")])
-    menu("Tab", [me("New tab", #selector(newTab), "t"), me("Edit address", #selector(editAddress), "l"), .separator(), me("Close tab", #selector(closeTab), "w"), me("Reopen closed tab", #selector(reopen), "t", [.command, .shift]), me("Put on ice", #selector(stashCurrent), "w", [.command, .option]), me("Pin or unpin", #selector(togglePin), "d"), .separator(), me("Group this tab", #selector(groupCurrent), "g", [.command, .control]), me("Remove from group", #selector(ungroupCurrent), ""), me("Group tabs by site", #selector(groupBySite), ""), .separator(), me("Last used tab", #selector(lastTab), "\t", .control), me("Next tab", #selector(nextTab), down, [.command, .option]), me("Previous tab", #selector(previousTab), up, [.command, .option])] + (1...9).map { me("Tab \($0)", #selector(selectNumber(_:)), "\($0)", tag: $0) })
+    menu("Tab", [me("New tab", #selector(newTab), "t"), me("New private window", #selector(newPrivateWindow), "n", [.command, .shift]), me("Edit address", #selector(editAddress), "l"), .separator(), me("Close tab", #selector(closeTab), "w"), me("Reopen closed tab", #selector(reopen), "t", [.command, .shift]), me("Put on ice", #selector(stashCurrent), "w", [.command, .option]), me("Pin or unpin", #selector(togglePin), "d"), .separator(), me("Bookmark this page", #selector(toggleBookmark), "d", [.command, .shift]), me("Bookmarks…", #selector(showBookmarks), "b", [.command, .option]), me("History…", #selector(showHistory), "y"), .separator(), me("Group this tab", #selector(groupCurrent), "g", [.command, .control]), me("Remove from group", #selector(ungroupCurrent), ""), me("Group tabs by site", #selector(groupBySite), ""), .separator(), me("Last used tab", #selector(lastTab), "\t", .control), me("Next tab", #selector(nextTab), down, [.command, .option]), me("Previous tab", #selector(previousTab), up, [.command, .option])] + (1...9).map { me("Tab \($0)", #selector(selectNumber(_:)), "\($0)", tag: $0) })
     menu("Edit", [sys("Undo", Selector(("undo:")), "z"), sys("Redo", Selector(("redo:")), "z", [.command, .shift]), .separator(), sys("Cut", #selector(NSText.cut(_:)), "x"), sys("Copy", #selector(NSText.copy(_:)), "c"), sys("Paste", #selector(NSText.paste(_:)), "v"), sys("Select all", #selector(NSText.selectAll(_:)), "a"), .separator(), me("Copy page link", #selector(copyLink), "c", [.command, .shift]), me("Find on page…", #selector(findInPage), "f")])
     menu("View", [me("Show or hide tabs", #selector(toggleSidebar), "s"), .separator(), me("Back", #selector(goBack), "["), me("Forward", #selector(goForward), "]"), me("Reload", #selector(reload), "r"), .separator(), me("Zoom in", #selector(zoomIn), "+"), me("Zoom out", #selector(zoomOut), "-"), me("Actual size", #selector(zoomReset), "0"), .separator(), me("Blocker on this site", #selector(toggleBlocker), ""), me("Print…", #selector(printPage), "p"), sys("Full screen", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control])])
     let looks = NSMenu(title: "Theme"), holder = NSMenuItem(title: "Theme", action: nil, keyEquivalent: "")
@@ -480,6 +521,15 @@ final class Browser: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuIt
     while m.numberOfItems > 2 { m.removeItem(at: 2) }
     if !extensions.list.isEmpty { m.addItem(.separator()) }
     for x in extensions.list { let i = NSMenuItem(title: x.record.name, action: nil, keyEquivalent: ""), s = extensions.menu(x.context); s.insertItem(ActionItem("Open") { [self] in extensions.perform(x.context) }, at: 0); i.submenu = s; m.addItem(i) }
+  }
+
+  /// Menus act on the window in front.
+  final class Front: NSObject, NSMenuItemValidation {
+    static let shared = Front()
+    var active: Browser { Browser.all.first { $0.window === NSApp.keyWindow } ?? Browser.all.first { $0.window === NSApp.mainWindow } ?? browser }
+    override func responds(to s: Selector!) -> Bool { super.responds(to: s) || active.responds(to: s) }
+    override func forwardingTarget(for s: Selector!) -> Any? { active }
+    func validateMenuItem(_ i: NSMenuItem) -> Bool { active.validateMenuItem(i) }
   }
 
   // MARK: small views
@@ -540,7 +590,7 @@ final class Browser: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuIt
     private var size: CGFloat { max(64, min(96, bounds.height * 0.2)) }
     override func layout() { super.layout(); yeti.frame = NSRect(x: bounds.midX - size / 2, y: top, width: size, height: size) }
     private var lines: (String, String) {
-      switch state { case .waiting: ("", ""); case .start: ("Hey, bro.", "⌘T and go."); case .failed(let host, let why): ("It didn’t open.", (host.isEmpty ? "" : host + "\n") + why + "\nClick to try again.") }
+      switch state { case .waiting: ("", ""); case .start: app?.secret == true ? ("I saw nothing.", "History and cookies go when this window closes.\nDownloads and bookmarks stay.") : ("Hey, bro.", "⌘T and go."); case .failed(let host, let why): ("It didn’t open.", (host.isEmpty ? "" : host + "\n") + why + "\nClick to try again.") }
     }
     override func draw(_ d: NSRect) {
       if case .failed = state { Look.page.setFill(); bounds.fill() }

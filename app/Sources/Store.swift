@@ -8,6 +8,7 @@ struct Session: Codable {
   var tabs: [SavedTab] = [], current: UUID?, sidebarWidth: Double = 244, frame: String?, groups: [SavedGroup]?
 }
 struct Visit: Codable { var url: URL, title: String, count: Int, last: Date }
+struct Bookmark: Codable, Equatable { var url: URL, title: String }
 
 /// Small JSON files in Application Support. Nothing leaves the Mac.
 final class Store {
@@ -15,8 +16,13 @@ final class Store {
   private(set) var history: [String: Visit] = [:]
   private var historyLoaded = false, historyDirty = false
   private var pending: DispatchWorkItem?
+  /// Set for a private window, which reads what the other one knows and writes nothing of its own.
+  private let open: Store?
+  var keeps: Bool { open == nil }
 
+  init(beside o: Store) { open = o; dir = o.dir; pictures = o.pictures; icons = o.icons }
   init() {
+    open = nil
     let base = ProcessInfo.processInfo.environment["YETI_HOME"].map { URL(fileURLWithPath: $0) }
       ?? URL.applicationSupportDirectory.appending(path: "Yeti")
     dir = base; pictures = base.appending(path: "Sleeping"); icons = base.appending(path: "Icons")
@@ -32,6 +38,7 @@ final class Store {
     return Session()
   }
   func save(_ make: @escaping () -> Session, now: Bool = false) {
+    guard keeps else { return }
     pending?.cancel()
     let w = DispatchWorkItem { [self] in
       if let d = try? JSONEncoder().encode(make()) { try? d.write(to: dir.appending(path: "session.json"), options: .atomic) }
@@ -50,7 +57,7 @@ final class Store {
     }
   }
   func visit(_ url: URL, _ title: String) {
-    guard url.scheme?.hasPrefix("http") == true else { return }
+    guard keeps, url.scheme?.hasPrefix("http") == true else { return }
     loadHistory(); historyDirty = true
     let k = url.absoluteString
     var v = history[k] ?? Visit(url: url, title: title, count: 0, last: Date())
@@ -59,16 +66,37 @@ final class Store {
     if history.count > 5000 { for old in history.values.sorted(by: { $0.last < $1.last }).prefix(500) { history[old.url.absoluteString] = nil } }
   }
   func retitle(_ url: URL, _ title: String) {
-    if !title.isEmpty, history[url.absoluteString] != nil { history[url.absoluteString]!.title = title; historyDirty = true }
+    if keeps, !title.isEmpty, history[url.absoluteString] != nil { history[url.absoluteString]!.title = title; historyDirty = true }
+  }
+  /// Visits brought from another browser. What is already here stays newer.
+  func add(_ l: [Visit]) {
+    loadHistory(); historyDirty = true
+    for v in l { let k = v.url.absoluteString; if var o = history[k] { o.count += v.count; o.last = max(o.last, v.last); history[k] = o } else { history[k] = v } }
+    if history.count > 5000 { history = Dictionary(uniqueKeysWithValues: history.sorted { $0.value.last > $1.value.last }.prefix(5000).map { ($0.key, $0.value) }) }
   }
   func clearHistory() { loadHistory(); history = [:]; historyDirty = true }
-  func search(_ words: [String], limit: Int) -> [Visit] {
+  func search(_ words: [String], limit: Int, latest: Bool = false) -> [Visit] {
+    if let open { return open.search(words, limit: limit, latest: latest) }
     loadHistory()
     let now = Date()
     func score(_ v: Visit) -> Double { Double(min(v.count, 20)) - now.timeIntervalSince(v.last) / 86400 }
     return history.values.filter { v in
       let t = (v.title + " " + v.url.absoluteString).lowercased(); return words.allSatisfy { t.contains($0) }
-    }.sorted { score($0) > score($1) }.prefix(limit).map { $0 }
+    }.sorted { latest ? $0.last > $1.last : score($0) > score($1) }.prefix(limit).map { $0 }
+  }
+
+  // Bookmarks: a list the box searches. No folders to keep tidy.
+  private(set) lazy var bookmarks: [Bookmark] = (try? JSONDecoder().decode([Bookmark].self, from: Data(contentsOf: dir.appending(path: "bookmarks.json")))) ?? []
+  func marked(_ u: URL?) -> Bool { open?.marked(u) ?? bookmarks.contains { $0.url == u } }
+  func mark(_ l: [Bookmark]) {
+    if let open { return open.mark(l) }
+    var seen = Set(bookmarks.map(\.url)); bookmarks += l.filter { seen.insert($0.url).inserted }; writeMarks()
+  }
+  func unmark(_ u: URL) { if let open { return open.unmark(u) }; bookmarks.removeAll { $0.url == u }; writeMarks() }
+  private func writeMarks() { try? JSONEncoder().encode(bookmarks).write(to: dir.appending(path: "bookmarks.json"), options: .atomic) }
+  func bookmarks(_ words: [String], limit: Int) -> [Bookmark] {
+    if let open { return open.bookmarks(words, limit: limit) }
+    return Array(bookmarks.reversed().lazy.filter { b in let t = (b.title + " " + b.url.absoluteString).lowercased(); return words.allSatisfy { t.contains($0) } }.prefix(limit))
   }
 
   // Site icons: 32 px PNG by host.
@@ -80,7 +108,8 @@ final class Store {
     for f in (try? FileManager.default.contentsOfDirectory(at: icons, includingPropertiesForKeys: nil)) ?? [] where f.pathExtension == "png" { try? FileManager.default.removeItem(at: f) }
   }
   func icon(_ host: String) -> NSImage? {
-    if let i = iconCache[host] { return i }
+    if let i = iconCache[host] ?? open?.icon(host) { return i }
+    if !keeps { return nil }
     guard !host.isEmpty, let i = NSImage(contentsOf: iconFile(host)) else { return nil }
     let shown = Self.legible(i); iconCache[host] = shown; return shown
   }
@@ -108,7 +137,7 @@ final class Store {
       src.draw(in: NSRect(x: 0, y: 0, width: 32, height: 32))
       NSGraphicsContext.restoreGraphicsState()
       guard let png = rep.representation(using: .png, properties: [:]) else { return }
-      try? png.write(to: iconFile(host))
+      if keeps { try? png.write(to: iconFile(host)) }
       DispatchQueue.main.async { self.iconCache[host] = NSImage(data: png).map(Self.legible); done() }
     }.resume()
   }

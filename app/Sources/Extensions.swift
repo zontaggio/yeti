@@ -24,10 +24,11 @@ final class Extensions: NSObject, WKWebExtensionControllerDelegate {
   private func folder(_ id: String) -> URL { dir.appending(path: id) }
   private func write(_ r: Record) { try? JSONEncoder().encode(r).write(to: dir.appending(path: r.id + ".json"), options: .atomic) }
 
-  var any: Bool { !saved.isEmpty }
+  /// None in a private window: they could keep what it promises to forget.
+  var any: Bool { !app.secret && !saved.isEmpty }
   /// Pages wait for this, so extensions see the first page too.
   func ready(_ go: @escaping () -> Void) {
-    if started, waiting.isEmpty { return go() }
+    if app.secret || started && waiting.isEmpty { return go() }
     waiting.append(go)
     if started { return }
     started = true

@@ -156,7 +156,8 @@ func runTests(_ b: Browser) async {
 
   // The way a person does it: ⌘T, type, Return; then ⌘L, ⌘S, ⌘W from the keyboard
   func key(_ s: String, _ code: UInt16 = 0, _ m: NSEvent.ModifierFlags = []) {
-    let e = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: m, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: b.window.windowNumber, context: nil, characters: s, charactersIgnoringModifiers: s, isARepeat: false, keyCode: code)!
+    let plain = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: m, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: b.window.windowNumber, context: nil, characters: s, charactersIgnoringModifiers: s, isARepeat: false, keyCode: code)!
+    let e = m.isEmpty ? plain : { let c = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: true)!; c.flags = CGEventFlags(rawValue: UInt64(m.rawValue)); return NSEvent(cgEvent: c)! }() // menus read more than NSEvent's own fields
     if m.isEmpty { b.window.sendEvent(e) } else if NSApp.mainMenu?.performKeyEquivalent(with: e) != true { check(false, "shortcut ⌘\(s) did not answer") }
   }
   let count = b.tabs.count
@@ -183,6 +184,28 @@ func runTests(_ b: Browser) async {
   let away = b.tabs.filter { $0.stashed }; for t in away { b.select(t) }
   check(moving(b.sidebar.keeper?.layer) && !b.tabs.contains { $0.stashed }, "the yeti hands back the last tab")
   await pause(1.5); check(b.sidebar.keeper == nil, "nothing on ice, no yeti in the sidebar")
+
+  // Bookmarks and history in the box
+  b.select(a); key("d", 2, [.command, .shift]); check(b.store.marked(a.url) && b.store.bookmarks(["long"], limit: 3).count == 1, "⇧⌘D bookmarks the page")
+  check(b.suggest("bookmarks lo", .open).first?.title == "Long", "“bookmarks lo” finds it"); check(b.suggest("history", .open).first?.detail.isEmpty == false && b.suggest("history popup", .open).first?.title == "Popup", "“history” lists the last visits first")
+  check((try? JSONDecoder().decode([Bookmark].self, from: Data(contentsOf: b.store.dir.appending(path: "bookmarks.json"))))?.count == 1, "bookmarks are on disk"); b.toggleBookmark(); check(!b.store.marked(a.url), "and off again")
+
+  // Private window
+  let disk = { () -> [String] in ((FileManager.default.enumerator(atPath: b.store.dir.path)?.allObjects as? [String]) ?? []).filter { !$0.hasPrefix("Blocker") }.sorted() }
+  b.save(now: true); let filesBefore = disk(), visitsBefore = b.store.history.count, tabsBefore = b.tabs.count
+  key("n", 45, [.command, .shift]); await until { Browser.secrets.count == 1 }
+  weak var ghost: Browser? = Browser.secrets.first; if let v = Browser.secrets.first {
+    check(v.window.isVisible && v.blank.state == .start && v.blank.yeti.resting, "⇧⌘N opens a private window, and the yeti shuts his eyes")
+    let p1 = v.open(u("/form.html?secret=1"), opener: nil, background: false); await until { p1.title == "Form" && p1.web?.isLoading == false }
+    _ = await p1.js("document.cookie='who=me';localStorage.k='v'"); let p2 = v.open(u("/one.html?secret=2"), opener: nil, background: false); await until { p2.title == "One" && p2.web?.isLoading == false }
+    check(await p2.js("return document.cookie") as? String == "who=me", "its tabs share a sign-in"); let out = b.open(u("/one.html"), opener: nil, background: false); await until { out.title == "One" && out.web?.isLoading == false }
+    check(await out.js("return document.cookie+(localStorage.k||'')") as? String == "", "which the other window never sees"); b.close(out, undoable: false)
+    let r = await p1.trySleep(pressure: .critical); check(r == .sleep, "private tabs sleep too: \(r)"); v.select(p1); await until { p1.title == "Form" && p1.web?.isLoading == false && p1.web?.url != nil }; check(await p1.js("return document.cookie") as? String == "who=me", "and wake signed in")
+    v.save(now: true); b.save(now: true); await pause(1.2)
+    check(b.store.history.count == visitsBefore && b.store.search(["secret=1"], limit: 1).isEmpty && !v.extensions.any, "no history, no extensions"); check(disk() == filesBefore, "nothing written to disk: \(Set(disk()).subtracting(filesBefore))")
+    check(v.suggest("history", .open).count > 0, "it can still open what you already knew"); v.window.performClose(nil); if v.window.isVisible { v.window.close() }
+  }
+  check(Browser.secrets.isEmpty && b.tabs.count == tabsBefore, "closed, it leaves nothing"); _ = ghost; b.window.makeKeyAndOrderFront(nil)
 
   // Errors
   b.select(d)

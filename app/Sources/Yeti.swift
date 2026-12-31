@@ -37,6 +37,7 @@ final class YetiView: NSView {
   private static let shut = CGAffineTransform(scaleX: 1.25, y: 0.24)
   /// Each one ends in the resting pose and may be cut short by the next.
   func play(_ m: Motion) {
+    if resting, m == .hello { return }
     stage.removeAnimation(forKey: "nod"); eyes.forEach { $0.removeAnimation(forKey: "look") }
     if Look.still { return }
     func at(_ x: CGFloat, _ y: CGFloat, _ open: CGFloat = 1) -> CGAffineTransform { CGAffineTransform(translationX: x, y: y).scaledBy(x: open < 0.5 ? 1.25 : 1, y: open) }

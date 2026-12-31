@@ -264,7 +264,10 @@ final class Sidebar: NSView {
       if t.canGoBack { add("arrow.left", "Back") { t.back() } }
       return out
     }
-    override func draw(_ d: NSRect) { for b in buttons { Look.symbol(b.0, 13, Look.soft, in: b.2) } }
+    override func draw(_ d: NSRect) {
+      if app?.secret == true { Look.text("Private", Look.mono(11), Look.soft, in: NSRect(x: 80, y: 2, width: 70, height: 28)) }
+      for b in buttons { Look.symbol(b.0, 13, Look.soft, in: b.2) }
+    }
     override func mouseDown(with e: NSEvent) {
       let p = convert(e.locationInWindow, from: nil)
       if let b = buttons.first(where: { $0.2.contains(p) }) { b.3() } else if e.clickCount == 2 { window?.performZoom(nil) } else { window?.performDrag(with: e) }

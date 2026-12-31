@@ -141,7 +141,7 @@ final class Tab: NSObject {
     let first = decideSleep(await facts(), pressure: pressure, lowPower: low)
     guard first == .sleep else { return first }
     var img = given
-    if given == nil, pressure != .critical { // a picture costs memory at the moment there is least
+    if given == nil, pressure != .critical, app.store.keeps { // a picture costs memory at the moment there is least
       let cfg = WKSnapshotConfiguration(); cfg.afterScreenUpdates = false; cfg.snapshotWidth = NSNumber(value: min(1000, Double(w.bounds.width)))
       img = await within { answer in w.takeSnapshot(with: cfg) { i, _ in answer(i) } }
     }
@@ -154,7 +154,7 @@ final class Tab: NSObject {
     guard let s = w.interactionState as? Data else { return .stay("the history could not be saved") }
     state = s; session = storage.isEmpty ? nil : storage; reading = place
     try? FileManager.default.removeItem(at: picture)
-    if let t = img?.tiffRepresentation, let jpg = NSBitmapImageRep(data: t)?.representation(using: .jpeg, properties: [.compressionFactor: 0.6]) { try? jpg.write(to: picture) }
+    if app.store.keeps, let t = img?.tiffRepresentation, let jpg = NSBitmapImageRep(data: t)?.representation(using: .jpeg, properties: [.compressionFactor: 0.6]) { try? jpg.write(to: picture) }
     close()
     app.tabChanged(self)
     return .sleep
@@ -354,6 +354,7 @@ final class Engine: NSObject, WKScriptMessageHandler {
     c.applicationNameForUserAgent = "Version/\(v.majorVersion).\(v.minorVersion) Safari/605.1.15"
     c.preferences.isElementFullscreenEnabled = true
     c.preferences.inactiveSchedulingPolicy = .throttle // suspending would stop a sign-in or upload left in the background
+    if let s = app?.jar { c.websiteDataStore = s }
     c.webExtensionController = app?.extensions.controller
     c.userContentController.addUserScript(WKUserScript(source: Engine.typedScript, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: Engine.world))
     c.userContentController.add(Relay(self), contentWorld: Engine.world, name: "typed")
