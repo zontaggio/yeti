@@ -340,6 +340,20 @@ func runTests(_ b: Browser) async {
   for _ in 0..<2 { b.open(u("/one.html"), opener: nil, background: true) }; b.groupBySite(); check(b.groups.count == 1 && b.members(b.groups[0]).count == 2, "tabs of one site group themselves"); b.select(b.members(b.groups[0])[0])
   b.sidebar.refresh(); check(b.sidebar.scroll.documentView?.accessibilityChildren()?.compactMap { ($0 as? NSAccessibilityElement)?.accessibilityLabel() }.contains { $0.contains("group of 2, open") } == true, "VoiceOver reads the group")
 
+  // Import from Arc and Chrome
+  let l0 = Import.sources(in: URL(fileURLWithPath: ProcessInfo.processInfo.environment["SUPPORT"]!))
+  check(l0.map { "\($0.name) \($0.detail)" } == ["Arc ", "Chrome Home", "Chrome Work"], "finds each browser and profile: \(l0.map(\.name))")
+  if l0.count == 3, let arc = try? Import.read(l0[0]), let chrome = try? Import.read(l0[1]) {
+    check(arc.pins.map(\.title) == ["Mail"] && arc.groups.map(\.name) == ["Studio", "Inner", "Docs"] && arc.groups[0].tabs.map(\.title) == ["Board", "Left"] && arc.loose.map(\.title) == ["Today"], "Arc: favorites, spaces, folders within folders, split views and today’s tabs: \(arc.groups.map(\.name))")
+    check(chrome.bookmarks.map(\.title) == ["Bar", "Deep one"] && chrome.visits.map(\.title) == ["Old page"], "Chrome: bookmarks from every folder, history without hidden pages")
+    check(chrome.visits.first.map { Calendar.current.component(.year, from: $0.last) } == 2025, "with the right dates: \(chrome.visits.first?.last ?? .distantPast)")
+    let n = b.tabs.count, live = b.tabs.filter(\.awake).count; b.take(arc); b.take(chrome)
+    check(b.tabs.count == n + 6 && b.tabs.filter(\.awake).count == live && b.groups.contains { $0.name == "Studio" && !$0.open }, "tabs arrive asleep, in closed groups"); check(b.tabs.first { $0.title == "Mail" }?.pinned == true, "favorites arrive pinned")
+    b.take(arc); b.take(chrome); check(b.tabs.count == n + 6 && b.store.marks == 2, "a second import brings nothing twice"); check(b.suggest("old page", .open).contains { $0.title == "Old page" } && b.suggest("deep one", .open).contains { $0.detail == "bookmark" }, "and the box finds it all")
+    for t in b.tabs where t.host.hasSuffix(".example") { t.home = nil; b.close(t, undoable: false) }
+  }
+  check(Import.html("<DT><A HREF=\"https://a.example/?a=1&amp;b=2\" ADD_DATE=\"1\">Tom &amp; Co</A><DT><A HREF=\"javascript:x\">No</A>") == [Bookmark(url: URL(string: "https://a.example/?a=1&b=2")!, title: "Tom & Co")], "a bookmarks file from any browser"); check((try? Import.arc(Data("{}".utf8))) == nil, "an unknown shape is refused, not guessed")
+
   // Appearance
   b.showAppearance(); check(Appearance.window?.isVisible == true, "⌘, opens the Appearance panel")
   let height = b.pageBounds.height, tall = Look.row

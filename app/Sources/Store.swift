@@ -87,6 +87,7 @@ final class Store {
 
   // Bookmarks: a list the box searches. No folders to keep tidy.
   private(set) lazy var bookmarks: [Bookmark] = (try? JSONDecoder().decode([Bookmark].self, from: Data(contentsOf: dir.appending(path: "bookmarks.json")))) ?? []
+  var marks: Int { bookmarks.count }
   func marked(_ u: URL?) -> Bool { open?.marked(u) ?? bookmarks.contains { $0.url == u } }
   func mark(_ l: [Bookmark]) {
     if let open { return open.mark(l) }

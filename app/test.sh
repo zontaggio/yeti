@@ -5,7 +5,7 @@ cd "$(dirname "$0")"; [ -n "$NOBUILD" ] || ./build.sh tests >/dev/null # NOBUILD
 W=$(mktemp -d); trap 'kill $SRV 2>/dev/null; rm -rf "$W"' EXIT
 mkdir "$W/www" "$W/home"
 python3 - "$W/www" <<'P'
-import sys,os
+import sys,os,json
 d=sys.argv[1]
 w=lambda n,t,b:open(f'{d}/{n}','w').write(f'<!doctype html><meta charset=utf-8><title>{t}</title>{b}')
 w('one.html','One','<p>one</p>')
@@ -16,6 +16,18 @@ w('ads.html','Ads','<div class=sponsor>x</div><div class=keep>y</div><script src
 w('banner-ad.html','Going','<p>going</p>')
 for n,v in (('banner-ad','banner'),('banner-ad-ok','okay'),('fine','fine')): open(f'{d}/{n}.js','w').write(f'window.{v}=1')
 open(f'{d}/filters.txt','w').write('[Adblock Plus 2.0]\n||googletagmanager.com^$third-party\n/banner-ad\n@@/banner-ad-ok.js\n##.sponsor\n##.keep\n127.0.0.1#@#.keep\n')
+import sqlite3
+s=os.path.dirname(d)+'/support'; c=f'{s}/Google/Chrome'; os.makedirs(c+'/Default'); os.makedirs(c+'/Profile 1'); os.makedirs(s+'/Arc')
+q=sqlite3.connect(c+'/Default/History'); q.execute('CREATE TABLE urls(id INTEGER PRIMARY KEY,url LONGVARCHAR,title LONGVARCHAR,visit_count INTEGER,typed_count INTEGER,last_visit_time INTEGER,hidden INTEGER)')
+for u,t,n,h in (('https://old.example/a','Old page',7,0),('https://hid.example/','Hidden',1,1),('chrome://settings','Settings',3,0)): q.execute('INSERT INTO urls(url,title,visit_count,typed_count,last_visit_time,hidden) VALUES(?,?,?,0,13400000000000000,?)',(u,t,n,h))
+q.commit(); q.close()
+url=lambda n,u:dict(type='url',name=n,url=u)
+json.dump(dict(roots=dict(bookmark_bar=dict(type='folder',children=[url('Bar','https://bar.example/'),dict(type='folder',name='Deep',children=[url('Deep one','https://deep.example/'),url('Script','javascript:1')])]),other=dict(type='folder',children=[]),synced=dict(type='folder',children=[]))),open(c+'/Default/Bookmarks','w'))
+json.dump(dict(roots={}),open(c+'/Profile 1/Bookmarks','w')); json.dump(dict(profile=dict(info_cache={'Default':dict(name='Home'),'Profile 1':dict(name='Work')})),open(c+'/Local State','w'))
+tab=lambda i,u,t:[i,dict(id=i,title=None,childrenIds=[],data=dict(tab=dict(savedURL=u,savedTitle=t)))]
+box=lambda i,k,kind,t=None:[i,dict(id=i,title=t,childrenIds=k,data={kind:{}})]
+json.dump(dict(version=1,sidebar=dict(containers=[{'global':{}},dict(topAppsContainerIDs=[dict(default=True),'fav'],spaces=['s1',dict(id='s1',title='Studio',containerIDs=['unpinned','u1','pinned','p1'])],
+  items=box('fav',['f1'],'itemContainer')+tab('f1','https://mail.example/','Mail')+box('p1',['t1','fo','sp'],'itemContainer')+tab('t1','https://board.example/','Board')+box('fo',['t2','fi'],'list','Docs')+tab('t2','https://spec.example/','Spec')+box('fi',['t3'],'list','Inner')+tab('t3','https://inner.example/','Inner page')+box('sp',['t4','t5'],'splitView')+tab('t4','https://left.example/','Left')+tab('t5','arc://settings','Settings')+box('u1',['t6'],'itemContainer')+tab('t6','https://today.example/','Today'))])),open(s+'/Arc/StorableSidebar.json','w'))
 import wave,struct,math
 w('sound.html','Sound','<audio loop src=t.wav></audio>')
 with wave.open(f'{d}/t.wav','wb') as f: # a real tone, too quiet to hear
@@ -53,4 +65,4 @@ sleep 0.5
 mkdir "$W/cold"; open -n --env YETI_HOME="$W/cold" --env COLD="$W/link" --env YETI_FILTERS=none -a "$PWD/build/YetiTests.app" "http://127.0.0.1:$PORT/one.html"
 for i in 1 2 3 4 5 6 7 8 9 10; do [ -f "$W/link" ] && break; sleep 1; done
 [ "$(cat "$W/link" 2>/dev/null)" = "http://127.0.0.1:$PORT/one.html" ] && echo "ok    a link clicked elsewhere starts the closed app" || { echo "FAIL  a link clicked elsewhere with the app closed"; exit 1; }
-YETI_FILTERS="http://127.0.0.1:$PORT/filters.txt" YETI_HOME="$W/home" WWW="$W/www" PORT=$PORT perl -e 'alarm 240; exec @ARGV' build/YetiTests.app/Contents/MacOS/Yeti
+YETI_FILTERS="http://127.0.0.1:$PORT/filters.txt" YETI_HOME="$W/home" SUPPORT="$W/support" WWW="$W/www" PORT=$PORT perl -e 'alarm 240; exec @ARGV' build/YetiTests.app/Contents/MacOS/Yeti
