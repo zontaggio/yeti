@@ -52,6 +52,7 @@ final class Browser: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuIt
     // The tab in front comes back; every other one waits for a click. A link that opened the app goes first.
     if let front { DispatchQueue.main.async { if self.current == nil { self.select(front) } } }
     if extensions.any { DispatchQueue.main.async { self.extensions.ready {} } } // icons and shortcuts, even with no page open
+    Updates.shared.start()
     #if TESTS
     let env = ProcessInfo.processInfo.environment
     if let f = env["COLD"] { Task { try? await Task.sleep(for: .seconds(2)); try? (current?.url?.absoluteString ?? "nothing").write(toFile: f, atomically: true, encoding: .utf8); exit(0) }; return }
@@ -79,7 +80,7 @@ final class Browser: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuIt
     return q.runModal() == .alertFirstButtonReturn
   }
   func windowShouldClose(_ w: NSWindow) -> Bool { !secret || downloads.isEmpty || !staysForDownloads("Close") }
-  func applicationWillTerminate(_ n: Notification) { terminating = true; save(now: true) }
+  func applicationWillTerminate(_ n: Notification) { terminating = true; save(now: true); Updates.shared.leave() }
   /// Closing the window lets every page that may sleep go to sleep.
   func windowWillClose(_ n: Notification) {
     if secret { // everything it held goes; the object itself waits for WebKit's last answers
@@ -461,6 +462,8 @@ final class Browser: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuIt
   @objc func findExtensions() { browser.window.makeKeyAndOrderFront(nil); browser.open(URL(string: "https://chromewebstore.google.com/category/extensions")!, opener: nil, background: false) }
   @objc func addExtensionFile() { browser.extensions.addFromFile() }
   @objc func makeDefault() { NSWorkspace.shared.setDefaultApplication(at: Bundle.main.bundleURL, toOpenURLsWithScheme: "http") { _ in }; NSWorkspace.shared.setDefaultApplication(at: Bundle.main.bundleURL, toOpenURLsWithScheme: "https") { _ in } }
+  @objc func checkUpdates() { Updates.shared.ready == nil ? Updates.shared.check(aloud: true) : Updates.shared.restart() }
+  @objc func toggleUpdates() { Updates.shared.on.toggle() }
   @objc func clearData() {
     if secret { return browser.clearData() } // here there is nothing to clear
     let q = NSAlert(); q.messageText = "Clear history and site data?"; q.informativeText = "You will be signed out of every site. This cannot be undone. Your tabs stay."; q.addButton(withTitle: "Clear"); q.addButton(withTitle: "Cancel")
@@ -485,6 +488,8 @@ final class Browser: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuIt
     switch i.action {
     case #selector(pickTheme(_:)): i.state = Theme.all[i.tag].id == Look.theme.id ? .on : .off; return true
     case #selector(pickLight(_:)): i.state = UserDefaults.standard.integer(forKey: "light") == i.tag ? .on : .off; return true
+    case #selector(checkUpdates): i.title = Updates.shared.ready.map { "Restart to update to \($0)" } ?? "Check for updates…"; return true
+    case #selector(toggleUpdates): i.state = Updates.shared.on ? .on : .off; return Updates.shared.installed
     case #selector(toggleBookmark): i.title = store.marked(current?.url) ? "Remove bookmark" : "Bookmark this page"; return current?.url != nil
     case #selector(goBack): return current?.canGoBack == true
     case #selector(goForward): return current?.web?.canGoForward == true
@@ -502,7 +507,7 @@ final class Browser: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuIt
     func me(_ t: String, _ s: Selector, _ k: String, _ mod: NSEvent.ModifierFlags = .command, tag: Int = 0) -> NSMenuItem { let i = NSMenuItem(title: t, action: s, keyEquivalent: k); i.keyEquivalentModifierMask = mod; i.target = Front.shared; i.tag = tag; return i }
     func sys(_ t: String, _ s: Selector, _ k: String, _ mod: NSEvent.ModifierFlags = .command) -> NSMenuItem { let i = NSMenuItem(title: t, action: s, keyEquivalent: k); i.keyEquivalentModifierMask = mod; return i }
     let up = String(UnicodeScalar(NSUpArrowFunctionKey)!), down = String(UnicodeScalar(NSDownArrowFunctionKey)!)
-    menu("Yeti", [sys("About Yeti", #selector(NSApplication.orderFrontStandardAboutPanel(_:)), ""), .separator(), me("Appearance…", #selector(showAppearance), ","), .separator(), me("Import from another browser…", #selector(importData), ""), me("Make default browser…", #selector(makeDefault), ""), me("Clear history and site data…", #selector(clearData), ""), .separator(), sys("Hide Yeti", #selector(NSApplication.hide(_:)), "h"), sys("Quit", #selector(NSApplication.terminate(_:)), "q")])
+    menu("Yeti", [sys("About Yeti", #selector(NSApplication.orderFrontStandardAboutPanel(_:)), ""), me("Check for updates…", #selector(checkUpdates), ""), me("Update by itself", #selector(toggleUpdates), ""), .separator(), me("Appearance…", #selector(showAppearance), ","), .separator(), me("Import from another browser…", #selector(importData), ""), me("Make default browser…", #selector(makeDefault), ""), me("Clear history and site data…", #selector(clearData), ""), .separator(), sys("Hide Yeti", #selector(NSApplication.hide(_:)), "h"), sys("Quit", #selector(NSApplication.terminate(_:)), "q")])
     menu("Tab", [me("New tab", #selector(newTab), "t"), me("New private window", #selector(newPrivateWindow), "n", [.command, .shift]), me("Edit address", #selector(editAddress), "l"), .separator(), me("Close tab", #selector(closeTab), "w"), me("Reopen closed tab", #selector(reopen), "t", [.command, .shift]), me("Put on ice", #selector(stashCurrent), "w", [.command, .option]), me("Pin or unpin", #selector(togglePin), "d"), .separator(), me("Bookmark this page", #selector(toggleBookmark), "d", [.command, .shift]), me("Bookmarks…", #selector(showBookmarks), "b", [.command, .option]), me("History…", #selector(showHistory), "y"), .separator(), me("Group this tab", #selector(groupCurrent), "g", [.command, .control]), me("Remove from group", #selector(ungroupCurrent), ""), me("Group tabs by site", #selector(groupBySite), ""), .separator(), me("Last used tab", #selector(lastTab), "\t", .control), me("Next tab", #selector(nextTab), down, [.command, .option]), me("Previous tab", #selector(previousTab), up, [.command, .option])] + (1...9).map { me("Tab \($0)", #selector(selectNumber(_:)), "\($0)", tag: $0) })
     menu("Edit", [sys("Undo", Selector(("undo:")), "z"), sys("Redo", Selector(("redo:")), "z", [.command, .shift]), .separator(), sys("Cut", #selector(NSText.cut(_:)), "x"), sys("Copy", #selector(NSText.copy(_:)), "c"), sys("Paste", #selector(NSText.paste(_:)), "v"), sys("Select all", #selector(NSText.selectAll(_:)), "a"), .separator(), me("Copy page link", #selector(copyLink), "c", [.command, .shift]), me("Find on page…", #selector(findInPage), "f")])
     menu("View", [me("Show or hide tabs", #selector(toggleSidebar), "s"), .separator(), me("Back", #selector(goBack), "["), me("Forward", #selector(goForward), "]"), me("Reload", #selector(reload), "r"), .separator(), me("Zoom in", #selector(zoomIn), "+"), me("Zoom out", #selector(zoomOut), "-"), me("Actual size", #selector(zoomReset), "0"), .separator(), me("Blocker on this site", #selector(toggleBlocker), ""), me("Print…", #selector(printPage), "p"), sys("Full screen", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control])])

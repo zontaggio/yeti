@@ -1,4 +1,5 @@
 import AppKit
+import CryptoKit
 import WebKit
 
 private var failed = 0
@@ -353,6 +354,24 @@ func runTests(_ b: Browser) async {
     for t in b.tabs where t.host.hasSuffix(".example") { t.home = nil; b.close(t, undoable: false) }
   }
   check(Import.html("<DT><A HREF=\"https://a.example/?a=1&amp;b=2\" ADD_DATE=\"1\">Tom &amp; Co</A><DT><A HREF=\"javascript:x\">No</A>") == [Bookmark(url: URL(string: "https://a.example/?a=1&b=2")!, title: "Tom & Co")], "a bookmarks file from any browser"); check((try? Import.arc(Data("{}".utf8))) == nil, "an unknown shape is refused, not guessed")
+
+  // Updates: signed, checked, swapped in as Yeti quits
+  do {
+    let fm = FileManager.default, www = URL(fileURLWithPath: ProcessInfo.processInfo.environment["WWW"]!), k = Curve25519.Signing.PrivateKey(), pub = k.publicKey.rawRepresentation.base64EncodedString(), mine = Updates.build
+    let next = www.appending(path: "next/Yeti.app"), home = www.appending(path: "home/Yeti.app"); for d in [next, home] { try fm.createDirectory(at: d.deletingLastPathComponent(), withIntermediateDirectories: true); try fm.copyItem(at: Bundle.main.bundleURL, to: d) }
+    func sh(_ t: String, _ a: String...) { let p = Process(); p.executableURL = URL(fileURLWithPath: t); p.arguments = a; p.standardError = FileHandle.nullDevice; try? p.run(); p.waitUntilExit() }
+    let plist = next.appending(path: "Contents/Info.plist"), info = NSMutableDictionary(contentsOf: plist)!; info["CFBundleVersion"] = "\(mine + 1)"; info["CFBundleShortVersionString"] = "9.9"; info.write(to: plist, atomically: true)
+    sh("/usr/bin/codesign", "--force", "-s", "-", next.path); sh("/usr/bin/ditto", "-c", "-k", "--keepParent", next.path, www.path + "/Yeti.zip")
+    let hash = SHA256.hash(data: try Data(contentsOf: www.appending(path: "Yeti.zip"))).map { String(format: "%02x", $0) }.joined(), zip = u("/Yeti.zip").absoluteString
+    func publish(_ n: Int, _ h: String, sign: Curve25519.Signing.PrivateKey, minimum: String = "26.0") throws { let s = try sign.signature(for: Data("yeti-update\n\(n)\n9.9\n\(minimum)\n\(h)\n\(zip)".utf8)); try JSONSerialization.data(withJSONObject: ["build": n, "version": "9.9", "minimum": minimum, "url": zip, "sha256": h, "signature": s.base64EncodedString()]).write(to: www.appending(path: "update.json")) }
+    try publish(mine + 1, hash, sign: .init()); check((try? await Updates.newest(u("/update.json"), key: pub)) == nil, "an update signed with another key is refused")
+    try publish(mine, hash, sign: k); check(try await Updates.newest(u("/update.json"), key: pub) == nil, "the same version is not an update"); try publish(mine + 1, hash, sign: k, minimum: "99.0"); check(try await Updates.newest(u("/update.json"), key: pub) == nil, "nor is one for a later macOS")
+    try publish(mine + 1, String(repeating: "0", count: 64), sign: k); if let o = try await Updates.newest(u("/update.json"), key: pub) { do { try await Updates.shared.stage(o); check(false, "a swapped file was accepted") } catch { check(Updates.shared.ready == nil, "a file that is not the signed one is refused: \(error.localizedDescription)") } }
+    try publish(mine + 1, hash, sign: k); if let o = try await Updates.newest(u("/update.json"), key: pub) { try await Updates.shared.stage(o) }
+    check(Updates.shared.ready == "9.9", "the real one waits aside"); check(Updates.shared.swap(into: home) && (NSDictionary(contentsOf: home.appending(path: "Contents/Info.plist"))?["CFBundleShortVersionString"] as? String) == "9.9", "and takes the old one’s place")
+    check(getxattr(home.path + "/Contents/MacOS/Yeti", "com.apple.quarantine", nil, 0, 0, 0) < 0 && (try? fm.contentsOfDirectory(atPath: home.deletingLastPathComponent().path)) == ["Yeti.app"], "macOS will not question it, and nothing is left behind")
+    check(!Updates.shared.installed && Data(base64Encoded: Updates.key)?.count == 32, "a copy built from source never replaces itself")
+  } catch { check(false, "updates: \(error)") }
 
   // Appearance
   b.showAppearance(); check(Appearance.window?.isVisible == true, "⌘, opens the Appearance panel")
