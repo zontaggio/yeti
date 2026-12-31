@@ -12,6 +12,10 @@ w('one.html','One','<p>one</p>')
 w('popup.html','Popup','<p>popup</p>')
 w('form.html','Form','<textarea></textarea>')
 w('long.html','Long','<script>addEventListener("message",e=>window.got=e.data)</script>'+''.join(f'<p id=p{i}>Paragraph number {i}: '+' '.join(f'word{i}x{j}' for j in range(90))+'</p>' for i in range(120)))
+w('ads.html','Ads','<div class=sponsor>x</div><div class=keep>y</div><script src=banner-ad.js></script><script src=banner-ad-ok.js></script><script src=fine.js></script>')
+w('banner-ad.html','Going','<p>going</p>')
+for n,v in (('banner-ad','banner'),('banner-ad-ok','okay'),('fine','fine')): open(f'{d}/{n}.js','w').write(f'window.{v}=1')
+open(f'{d}/filters.txt','w').write('[Adblock Plus 2.0]\n||googletagmanager.com^$third-party\n/banner-ad\n@@/banner-ad-ok.js\n##.sponsor\n##.keep\n127.0.0.1#@#.keep\n')
 import wave,struct,math
 w('sound.html','Sound','<audio loop src=t.wav></audio>')
 with wave.open(f'{d}/t.wav','wb') as f: # a real tone, too quiet to hear
@@ -46,7 +50,7 @@ PORT=$(python3 -c 'import socket;s=socket.socket();s.bind(("127.0.0.1",0));print
 python3 -m http.server "$PORT" --bind 127.0.0.1 -d "$W/www" >/dev/null 2>&1 & SRV=$!
 sleep 0.5
 # A link clicked in another app, with Yeti closed: macOS starts it and hands over the link
-mkdir "$W/cold"; open -n --env YETI_HOME="$W/cold" --env COLD="$W/link" -a "$PWD/build/YetiTests.app" "http://127.0.0.1:$PORT/one.html"
+mkdir "$W/cold"; open -n --env YETI_HOME="$W/cold" --env COLD="$W/link" --env YETI_FILTERS=none -a "$PWD/build/YetiTests.app" "http://127.0.0.1:$PORT/one.html"
 for i in 1 2 3 4 5 6 7 8 9 10; do [ -f "$W/link" ] && break; sleep 1; done
 [ "$(cat "$W/link" 2>/dev/null)" = "http://127.0.0.1:$PORT/one.html" ] && echo "ok    a link clicked elsewhere starts the closed app" || { echo "FAIL  a link clicked elsewhere with the app closed"; exit 1; }
-YETI_HOME="$W/home" WWW="$W/www" PORT=$PORT perl -e 'alarm 150; exec @ARGV' build/YetiTests.app/Contents/MacOS/Yeti
+YETI_FILTERS="http://127.0.0.1:$PORT/filters.txt" YETI_HOME="$W/home" WWW="$W/www" PORT=$PORT perl -e 'alarm 240; exec @ARGV' build/YetiTests.app/Contents/MacOS/Yeti

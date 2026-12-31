@@ -37,7 +37,7 @@ func runTests(_ b: Browser) async {
   }
 
   // A blank start touches no page
-  check(b.tabs.isEmpty && b.engine.rules == nil, "empty start: no page, blocker not even read")
+  check(b.tabs.isEmpty && Blocker.shared.lists.isEmpty, "empty start: no page, blocker not even read")
 
   // The yeti greets, then stands still
   check(b.blank.state == .start && moving(b.blank.yeti.layer), "the yeti says hello on the empty screen")
@@ -131,6 +131,18 @@ func runTests(_ b: Browser) async {
   b.toggleBlocker(); await pause(0.5); await until { d.web?.isLoading == false }
   check(await d.js(probe) as? String == "passed", "with the blocker off for the site, it passes")
   b.toggleBlocker()
+
+  // The full lists: made by another process, then used by every page
+  check(Filters.pattern("||ads.com^") == "^[^:]+://+([^:/]+\\.)?ads\\.com[/:?]" && Filters.pattern("|https://a.b/*x^") == "^https://a\\.b/.*x" && Filters.pattern("ab") == nil, "filters become WebKit patterns")
+  var fl = Filters(); fl.add("! note\n||x.com^$third-party\n/ad\\d+/$script\n||y.com^$redirect=noop.js\na.com##.ad\n##.ad:-abp-has(b)\n~b.com##.promo\na.com,~c.a.com##.z"); check(fl.taken == 3 && fl.skipped == 4, "what WebKit cannot express is left out (\(fl.taken) in, \(fl.skipped) out)")
+  check(Blocker.sources(["pt-BR", "en"]).last?.hasSuffix("easylistportuguese.txt") == true || ProcessInfo.processInfo.environment["YETI_FILTERS"] != nil, "the Mac's language adds its own list")
+  await until(20) { Blocker.shared.full }
+  check(Blocker.shared.full && Blocker.shared.lists.count == 2, "the full lists take over by themselves"); d.go(u("/ads.html")); await until { d.title == "Ads" && d.web?.isLoading == false }; await pause(0.3)
+  let seen = await d.js("return [window.banner,window.okay,window.fine,getComputedStyle(document.querySelector('.sponsor')).display,getComputedStyle(document.querySelector('.keep')).display].join()") as? String
+  check(seen == ",1,1,none,block", "ads neither load nor show, and exceptions pass: \(seen ?? "")")
+  b.toggleBlocker(); await pause(0.5); await until { d.web?.isLoading == false }; check(await d.js("return window.banner") as? Int == 1, "off for the site, everything loads"); b.toggleBlocker(); await pause(0.4)
+  d.go(u("/banner-ad.html")); await until { d.title == "One" || d.title == "Going" }; check(d.title == "Going", "a page opened on purpose is never blocked"); d.go(u("/one.html")); await until { d.title == "One" }
+  Blocker.shared.refresh { check(!$0, "fresh lists are not fetched again") }
 
   // Site icons that would vanish in the dark
   func dot(_ c: NSColor) -> NSImage { let r = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 32, pixelsHigh: 32, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!

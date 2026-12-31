@@ -310,6 +310,7 @@ extension Tab: WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
 /// WebKit's view, plus the menu items extensions add.
 final class Page: WKWebView {
   weak var tab: Tab?
+  var rules: [WKContentRuleList] = []  // the blocker's, as this page has them
   override func willOpenMenu(_ m: NSMenu, with e: NSEvent) {
     super.willOpenMenu(m, with: e)
     guard let tab else { return }
@@ -343,23 +344,10 @@ final class Engine: NSObject, WKScriptMessageHandler {
   static let typedScript = """
     (()=>{const on=['input','change','drop','pointerdown'],f=e=>{if(e.type=='pointerdown'&&e.target.tagName!='CANVAS')return;on.forEach(n=>removeEventListener(n,f,true));webkit.messageHandlers.typed.postMessage(0)};on.forEach(n=>addEventListener(n,f,true))})()
     """
-  private(set) var rules: WKContentRuleList?
-  private var waiting: [() -> Void] = [], asked = false
   weak var app: Browser?
 
-  /// Pages wait for the blocker, so the first page is protected too. If it cannot be built, browse without it.
-  func ready(_ go: @escaping () -> Void) {
-    if rules != nil, let app { return app.extensions.ready(go) }
-    waiting.append(go)
-    if asked { return }
-    asked = true
-    let store = WKContentRuleListStore.default()!
-    let finish = { [self] (l: WKContentRuleList?) in rules = l; asked = false; let w = waiting; waiting = []; if l == nil { NSLog("Yeti: blocker unavailable") }; app?.extensions.ready { w.forEach { $0() } } }
-    store.lookUpContentRuleList(forIdentifier: Blocklist.version) { l, _ in
-      if let l { return finish(l) }
-      store.compileContentRuleList(forIdentifier: Blocklist.version, encodedContentRuleList: Blocklist.json) { l, _ in finish(l) }
-    }
-  }
+  /// Pages wait for the blocker and for extensions, so both see the first page too.
+  func ready(_ go: @escaping () -> Void) { Blocker.shared.ready { [self] in app?.extensions.ready(go) } }
   func configuration() -> WKWebViewConfiguration {
     let c = WKWebViewConfiguration()
     let v = ProcessInfo.processInfo.operatingSystemVersion // Safari carries the number of its macOS
@@ -373,10 +361,10 @@ final class Engine: NSObject, WKScriptMessageHandler {
   }
   /// Sites the person excepted from the blocker.
   func apply(to w: WKWebView, host: String) {
-    guard let rules else { return }
-    let c = w.configuration.userContentController
-    c.remove(rules)
-    if app?.unblocked.contains(host) != true { c.add(rules) }
+    guard let w = w as? Page else { return }
+    let c = w.configuration.userContentController, want = app?.unblocked.contains(host) == true ? [] : Blocker.shared.lists
+    if w.rules == want { return }
+    w.rules.forEach(c.remove); want.forEach(c.add); w.rules = want // one by one: extensions keep theirs in the same place
   }
   func userContentController(_ c: WKUserContentController, didReceive m: WKScriptMessage) {
     app?.tabs.first { $0.web === m.webView }?.typed = true

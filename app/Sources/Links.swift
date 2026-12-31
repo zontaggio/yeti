@@ -52,25 +52,3 @@ enum Links {
     return p[p.count - (two ? 3 : 2)].capitalized
   }
 }
-
-/// Third-party requests to pure tracking and ad hosts. Short on purpose: WebKit enforces it, no script runs in the page.
-enum Blocklist {
-  static let hosts = """
-  doubleclick.net googlesyndication.com googleadservices.com google-analytics.com googletagmanager.com googletagservices.com adservice.google.com
-  facebook.com/tr ads-twitter.com analytics.twitter.com bat.bing.com clarity.ms ads.linkedin.com px.ads.linkedin.com snap.licdn.com analytics.tiktok.com
-  amazon-adsystem.com adnxs.com criteo.com criteo.net taboola.com outbrain.com pubmatic.com rubiconproject.com openx.net casalemedia.com
-  adsrvr.org adform.net smartadserver.com sharethrough.com teads.tv 3lift.com bidswitch.net lijit.com sovrn.com media.net moatads.com
-  scorecardresearch.com quantserve.com chartbeat.com chartbeat.net hotjar.com fullstory.com mouseflow.com crazyegg.com mixpanel.com amplitude.com segment.io segment.com
-  demdex.net omtrdc.net everesttech.net bluekai.com krxd.net rlcdn.com agkn.com tapad.com mathtag.com turn.com zedo.com yieldmo.com gumgum.com indexww.com
-  adsafeprotected.com doubleverify.com serving-sys.com id5-sync.com liadm.com permutive.com zemanta.com revcontent.com mgid.com adroll.com
-  """.split(whereSeparator: \.isWhitespace).map(String.init)
-
-  static var json: String {
-    let rules: [[String: Any]] = hosts.map {
-      let p = $0.replacingOccurrences(of: ".", with: "\\.")
-      return ["trigger": ["url-filter": "^https?://([^/]+\\.)?\(p)[/:?]", "load-type": ["third-party"]], "action": ["type": "block"]]
-    }
-    return String(decoding: try! JSONSerialization.data(withJSONObject: rules), as: UTF8.self)
-  }
-  static var version: String { "yeti-\(hosts.count)-1" }
-}
