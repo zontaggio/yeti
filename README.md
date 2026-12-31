@@ -31,6 +31,8 @@ Turn on **Agents › Let agents connect**, then copy the setup from the same men
 claude mcp add --scope user yeti -- /Applications/Yeti.app/Contents/MacOS/Yeti mcp
 ```
 
+Any app that speaks MCP works the same way: Codex, Cursor, T3 Code and others. The menu copies the setup for Codex, and a JSON block for the rest. The program is `/Applications/Yeti.app/Contents/MacOS/Yeti` and its one argument is `mcp`. In T3 Code, one entry serves every agent it runs.
+
 ![An agent asks the person to sign in, and waits](docs/photos/agent-dark.png)
 
 - **Its tabs have none of your sign-ins.** To let it use a site as you, drag a tab into its group. That lends one site. It can read; before it presses or types, Yeti asks you.
