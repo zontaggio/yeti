@@ -77,7 +77,7 @@ final class Extensions: NSObject, WKWebExtensionControllerDelegate {
     k?.fetchDataRecord(ofTypes: WKWebExtensionController.allExtensionDataTypes, for: x.context) { d in if let d { k?.removeData(ofTypes: WKWebExtensionController.allExtensionDataTypes, from: [d]) {} } }
     unload(id)
     try? FileManager.default.removeItem(at: folder(id)); try? FileManager.default.removeItem(at: dir.appending(path: id + ".json"))
-    app.sidebar.refresh(); app.sidebar.say("\(x.record.name) saiu")
+    app.sidebar.refresh(); app.sidebar.say("\(x.record.name) is gone")
   }
 
   // MARK: install

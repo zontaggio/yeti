@@ -270,7 +270,7 @@ extension Tab: WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
     if let extra { a.window.initialFirstResponder = extra.subviews.first ?? extra }
   }
   func webView(_ w: WKWebView, runJavaScriptAlertPanelWithMessage m: String, initiatedByFrame f: WKFrameInfo, completionHandler done: @escaping () -> Void) {
-    ask("\(f.securityOrigin.host) diz", m, ["OK"]) { _ in done() }
+    ask("\(f.securityOrigin.host) says", m, ["OK"]) { _ in done() }
   }
   func webView(_ w: WKWebView, runJavaScriptConfirmPanelWithMessage m: String, initiatedByFrame f: WKFrameInfo, completionHandler done: @escaping (Bool) -> Void) {
     ask("\(f.securityOrigin.host) asks", m, ["OK", "Cancel"], nil, done)
