@@ -373,6 +373,8 @@ func runTests(_ b: Browser) async {
     check(!Updates.shared.installed && Data(base64Encoded: Updates.key)?.count == 32, "a copy built from source never replaces itself")
   } catch { check(false, "updates: \(error)") }
 
+  await agentTests(b, base) { check($0, $1) }
+
   // Appearance
   b.showAppearance(); check(Appearance.window?.isVisible == true, "⌘, opens the Appearance panel")
   let height = b.pageBounds.height, tall = Look.row

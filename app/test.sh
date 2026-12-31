@@ -65,4 +65,4 @@ sleep 0.5
 mkdir "$W/cold"; open -n --env YETI_HOME="$W/cold" --env COLD="$W/link" --env YETI_FILTERS=none -a "$PWD/build/YetiTests.app" "http://127.0.0.1:$PORT/one.html"
 for i in 1 2 3 4 5 6 7 8 9 10; do [ -f "$W/link" ] && break; sleep 1; done
 [ "$(cat "$W/link" 2>/dev/null)" = "http://127.0.0.1:$PORT/one.html" ] && echo "ok    a link clicked elsewhere starts the closed app" || { echo "FAIL  a link clicked elsewhere with the app closed"; exit 1; }
-YETI_FILTERS="http://127.0.0.1:$PORT/filters.txt" YETI_HOME="$W/home" SUPPORT="$W/support" WWW="$W/www" PORT=$PORT perl -e 'alarm 240; exec @ARGV' build/YetiTests.app/Contents/MacOS/Yeti
+YETI_FILTERS="http://127.0.0.1:$PORT/filters.txt" YETI_HOME="$W/home" SUPPORT="$W/support" WWW="$W/www" PORT=$PORT perl -e 'alarm 400; exec @ARGV' build/YetiTests.app/Contents/MacOS/Yeti

@@ -2,8 +2,8 @@ import AppKit
 import WebKit
 
 final class Browser: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuItemValidation, NSMenuDelegate, WKWebExtensionWindow {
-  func tabs(for c: WKWebExtensionContext) -> [any WKWebExtensionTab] { tabs }
-  func activeTab(for c: WKWebExtensionContext) -> (any WKWebExtensionTab)? { current }
+  func tabs(for c: WKWebExtensionContext) -> [any WKWebExtensionTab] { tabs.filter { $0.jar == nil } }
+  func activeTab(for c: WKWebExtensionContext) -> (any WKWebExtensionTab)? { current?.jar == nil ? current : nil }
   func frame(for c: WKWebExtensionContext) -> CGRect { window.frame }
   func screenFrame(for c: WKWebExtensionContext) -> CGRect { window.screen?.frame ?? .null }
   func focus(for c: WKWebExtensionContext, completionHandler done: @escaping ((any Error)?) -> Void) { window.makeKeyAndOrderFront(nil); done(nil) }
@@ -31,6 +31,7 @@ final class Browser: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuIt
   private var savedWidth: CGFloat = 244
   private var pressure: DispatchSourceMemoryPressure?, timer: Timer?, sweeping = false
   private var terminating = false
+  private weak var agentMenu: NSMenu?
 
   // MARK: launch
 
@@ -52,7 +53,7 @@ final class Browser: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuIt
     // The tab in front comes back; every other one waits for a click. A link that opened the app goes first.
     if let front { DispatchQueue.main.async { if self.current == nil { self.select(front) } } }
     if extensions.any { DispatchQueue.main.async { self.extensions.ready {} } } // icons and shortcuts, even with no page open
-    Updates.shared.start()
+    Updates.shared.start(); Agents.shared.start()
     #if TESTS
     let env = ProcessInfo.processInfo.environment
     if let f = env["COLD"] { Task { try? await Task.sleep(for: .seconds(2)); try? (current?.url?.absoluteString ?? "nothing").write(toFile: f, atomically: true, encoding: .utf8); exit(0) }; return }
@@ -80,7 +81,7 @@ final class Browser: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuIt
     return q.runModal() == .alertFirstButtonReturn
   }
   func windowShouldClose(_ w: NSWindow) -> Bool { !secret || downloads.isEmpty || !staysForDownloads("Close") }
-  func applicationWillTerminate(_ n: Notification) { terminating = true; save(now: true); Updates.shared.leave() }
+  func applicationWillTerminate(_ n: Notification) { terminating = true; save(now: true); Agents.shared.shut(); Updates.shared.leave() }
   /// Closing the window lets every page that may sleep go to sleep.
   func windowWillClose(_ n: Notification) {
     if secret { // everything it held goes; the object itself waits for WebKit's last answers
@@ -94,7 +95,7 @@ final class Browser: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuIt
   // MARK: window
 
   private let root = Backdrop(), card = Panel(Look.page, radius: Look.card), notch = NSTextField(labelWithString: ""), handle = Handle()
-  let blank = Blank(), offer = Offer()
+  let blank = Blank(), offer = Offer(), plea = Plea()
   private(set) lazy var sidebar = Sidebar(self)
   private(set) lazy var bar = CommandBar(self)
   private let floating = Backdrop(radius: 14)
@@ -113,8 +114,9 @@ final class Browser: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuIt
     floating.isHidden = true; floating.stroke = Look.line; floating.shadow = { let s = NSShadow(); s.shadowBlurRadius = 18; s.shadowColor = .black.withAlphaComponent(0.18); return s }()
     blank.app = self; blank.autoresizingMask = [.width, .height]; card.addSubview(blank)
     handle.app = self; bar.isHidden = true
+    plea.isHidden = true; plea.asker = { [self] in place(animated: false) }
     offer.isHidden = true; offer.press = { [self] in if let id = Extensions.storeID(current?.url) { extensions.addFromStore(id) } }
-    [card, notch, offer, floating, sidebar, handle, bar].forEach(root.addSubview)
+    [card, notch, offer, plea, floating, sidebar, handle, bar].forEach(root.addSubview)
     (window as! Window).app = self
     root.postsFrameChangedNotifications = true
     NotificationCenter.default.addObserver(forName: NSView.frameDidChangeNotification, object: root, queue: nil) { [weak self] _ in self?.place(animated: false) }
@@ -135,6 +137,7 @@ final class Browser: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuIt
     notch.isHidden = !hidden; notch.frame = NSRect(x: b.width / 2 - 200, y: 6, width: 400, height: 16)
     handle.frame = NSRect(x: savedWidth - 4, y: 44, width: 8, height: max(0, b.height - 88)); handle.isHidden = hidden
     bar.frame = b; offer.frame = NSRect(x: page.midX - 88, y: page.maxY - 68, width: 176, height: 48)
+    let ask = plea.size(page.width); plea.frame = NSRect(x: page.midX - ask.width / 2, y: page.maxY - 60, width: ask.width, height: ask.height)
     for k in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
       guard let v = window.standardWindowButton(k) else { continue }
       v.isHidden = hidden && !peeking && !full
@@ -243,11 +246,11 @@ final class Browser: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuIt
 
   @discardableResult
   func open(_ url: URL?, opener: Tab?, background: Bool, config: WKWebViewConfiguration? = nil) -> Tab {
-    let t = Tab(self, url: url); t.opener = opener; t.group = opener?.group
+    let t = Tab(self, url: url); t.opener = opener; t.group = opener?.group; t.jar = opener?.jar; if let opener { t.group?.agent?.follow(t, from: opener) }
     // Next to the tab that opened it, else on top of the loose ones.
     let at = opener.flatMap { o in o.pinned ? nil : tabs.firstIndex { $0 === o }.map { $0 + 1 } } ?? tabs.filter(\.pinned).count
     if opener == nil, let g = into, let i = tabs.lastIndex(where: { $0.group === g }) { t.group = g; tabs.insert(t, at: i + 1) } else { tabs.insert(t, at: at) }
-    into = nil; extensions.controller?.didOpenTab(t)
+    into = nil; if t.jar == nil { extensions.controller?.didOpenTab(t) }
     if let config { t.wake(config) }
     if background { engine.ready { t.wake(); self.changed() } } else { select(t) }
     changed(); return t
@@ -255,7 +258,7 @@ final class Browser: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuIt
   func select(_ t: Tab) {
     if t === current { return }
     current?.seen = Date()
-    extensions.controller?.didActivateTab(t, previousActiveTab: current)
+    if t.jar == nil { extensions.controller?.didActivateTab(t, previousActiveTab: current?.jar == nil ? current : nil) }
     current = t; t.seen = Date()
     if t.stashed {
       let k = keeperSpot, img = showy ? t.still?.bits : nil
@@ -278,8 +281,8 @@ final class Browser: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuIt
       if t === current { current = nil; if let near { select(near) } else { showPage() } }
       if t.awake { Task { if case .stay(let why) = await t.trySleep(pressure: .critical) { sidebar.say("Still awake: \(why)") } } }
     } else {
-      if undoable { closed.append((t.saved, i, t.group)); if closed.count > 50 { closed.removeFirst() } }
-      tabs.remove(at: i); extensions.controller?.didCloseTab(t, windowIsClosing: false); t.forget()
+      if undoable, t.jar == nil { closed.append((t.saved, i, t.group)); if closed.count > 50 { closed.removeFirst() } }
+      tabs.remove(at: i); if t.jar == nil { extensions.controller?.didCloseTab(t, windowIsClosing: false) }; t.forget()
       if t === current { current = nil; if let near, tabs.contains(where: { $0 === near }) { select(near) } else { showPage() } }
     }
     changed()
@@ -295,9 +298,9 @@ final class Browser: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuIt
   func moveToEnd(_ t: Tab) { t.home = nil; t.group = nil; t.stashed = false; tabs.removeAll { $0 === t }; tabs.append(t); sidebar.refresh() }
   func changed() { tabs = ordered(tabs); sidebar.refresh(); label(); save() }
   func pageChanged() { showPage() }
-  func tabChanged(_ t: Tab) { extensions.controller?.didChangeTabProperties([.title, .URL, .loading], for: t); sidebar.redraw(t); if t === current { label() }; save() }
+  func tabChanged(_ t: Tab) { if t.jar == nil { extensions.controller?.didChangeTabProperties([.title, .URL, .loading], for: t) }; sidebar.redraw(t); if t === current { label() }; save() }
   func save(now: Bool = false) {
-    store.save({ [self] in Session(tabs: tabs.map(\.saved), current: (current ?? lastShown)?.id, sidebarWidth: savedWidth, frame: NSStringFromRect(window.frame), groups: groups.map(\.saved)) }, now: now)
+    store.save({ [self] in Session(tabs: tabs.filter { $0.jar == nil }.map(\.saved), current: (current ?? lastShown)?.id, sidebarWidth: savedWidth, frame: NSStringFromRect(window.frame), groups: groups.map(\.saved)) }, now: now)
   }
 
   // MARK: sleep
@@ -408,7 +411,7 @@ final class Browser: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuIt
       c("star", store.marked(current?.url) ? "Remove bookmark" : "Bookmark this page", "⇧⌘D", #selector(toggleBookmark)), c("star", "Bookmarks…", "⌥⌘B", #selector(showBookmarks)), c("clock", "History…", "⌘Y", #selector(showHistory)),
       c("eye.slash", "New private window", "⇧⌘N", #selector(newPrivateWindow)),
       c("paintpalette", "Change theme…", "", #selector(tryThemes)), c("slider.horizontal.3", "Appearance…", "⌘,", #selector(showAppearance)), c("puzzlepiece.extension", "Browse extensions", "", #selector(findExtensions)), c("puzzlepiece.extension", "Add extension from a file…", "", #selector(addExtensionFile)),
-      c("square.and.arrow.down", "Import from another browser…", "", #selector(importData)), c("house", "Make Yeti the default browser", "", #selector(makeDefault)), c("trash", "Clear history and site data", "", #selector(clearData))] + extensions.list.map { x in .init(icon: "puzzlepiece.extension", image: extensions.icon(x.context), title: x.record.name, detail: "extension") { [self] in extensions.perform(x.context) } }
+      c("square.and.arrow.down", "Import from another browser…", "", #selector(importData)), .init(icon: "sparkle", image: nil, title: Agents.shared.on ? "Stop letting AI agents connect" : "Let AI agents connect", detail: "MCP") { [self] in Agents.shared.on.toggle(); sidebar.say(Agents.shared.on ? "Agents may ask to come in. See the Agents menu" : "No agent can connect") }, c("house", "Make Yeti the default browser", "", #selector(makeDefault)), c("trash", "Clear history and site data", "", #selector(clearData))] + extensions.list.map { x in .init(icon: "puzzlepiece.extension", image: extensions.icon(x.context), title: x.record.name, detail: "extension") { [self] in extensions.perform(x.context) } }
   }
   func find(_ s: String, back: Bool) {
     let c = WKFindConfiguration(); c.backwards = back; c.wraps = true
@@ -517,12 +520,14 @@ final class Browser: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuIt
     holder.submenu = looks; main.items.last!.submenu!.insertItem(holder, at: 1)
     menu("Extensions", [me("Browse the store…", #selector(findExtensions), ""), me("From a file…", #selector(addExtensionFile), "")])
     main.items.last!.submenu!.delegate = self
+    menu("Agents", []); agentMenu = main.items.last!.submenu; agentMenu?.delegate = self
     menu("Window", [sys("Minimize", #selector(NSWindow.performMiniaturize(_:)), "m"), sys("Zoom", #selector(NSWindow.performZoom(_:)), "")])
     return main
   }
 
   /// The installed extensions, listed when the menu opens.
   func menuNeedsUpdate(_ m: NSMenu) {
+    if m === agentMenu { return Agents.shared.fill(m) }
     while m.numberOfItems > 2 { m.removeItem(at: 2) }
     if !extensions.list.isEmpty { m.addItem(.separator()) }
     for x in extensions.list { let i = NSMenuItem(title: x.record.name, action: nil, keyEquivalent: ""), s = extensions.menu(x.context); s.insertItem(ActionItem("Open") { [self] in extensions.perform(x.context) }, at: 0); i.submenu = s; m.addItem(i) }

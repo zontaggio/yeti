@@ -4,6 +4,7 @@ import AppKit
 final class Group {
   let id: UUID
   var name: String, hue: Int, open: Bool
+  weak var agent: Agent?  // the AI agent working in it, while there is one
   init(_ name: String, hue: Int, open: Bool = true, id: UUID = UUID()) { self.name = name; self.hue = hue; self.open = open; self.id = id }
   convenience init(saved s: SavedGroup) { self.init(s.name, hue: s.hue, open: s.open, id: s.id) }
   var saved: SavedGroup { SavedGroup(id: id, name: name, hue: hue, open: open) }
@@ -50,7 +51,7 @@ extension Browser {
       t.group = nil; tabs.removeAll { $0 === t }
       tabs.insert(t, at: (tabs.lastIndex { $0.group === old } ?? tabs.count - 1) + 1)
     }
-    changed()
+    g?.agent?.lend(t); changed()
   }
   func toggle(_ g: Group) { g.open.toggle(); changed() }
   func ungroup(_ g: Group) { members(g).forEach { $0.group = nil }; changed() }
@@ -84,6 +85,11 @@ extension Browser {
   func menu(for g: Group) -> NSMenu {
     let m = NSMenu(), paint = NSMenu(), n = members(g).filter { !$0.stashed }.count
     func add(_ s: String, _ f: @escaping () -> Void) { m.addItem(ActionItem(s, f)) }
+    if let a = g.agent {
+      add("Stop \(a.name)") { Agents.shared.stop(a) }
+      let did = NSMenu(), i = NSMenuItem(title: "What it did", action: nil, keyEquivalent: ""); i.submenu = did; m.addItem(i); m.addItem(.separator())
+      for x in a.log.suffix(20).reversed() { did.addItem(withTitle: "\(x.at.formatted(date: .omitted, time: .shortened))  \(x.what.prefix(90))", action: nil, keyEquivalent: "") }
+    }
     add("New tab in group") { self.addTab(to: g) }
     add("Rename…") { self.sidebar.rename(g) }
     for (i, h) in Group.hues.enumerated() { let x = ActionItem(h.name) { g.hue = i; self.changed() }; x.image = Group.dot(i); x.state = g.hue == i ? .on : .off; paint.addItem(x) }

@@ -1,5 +1,10 @@
 import AppKit
-if CommandLine.arguments.dropFirst().first == "--filters" { Blocker.build(Array(CommandLine.arguments.dropFirst(2))) }
+switch CommandLine.arguments.dropFirst().first { // other lives of the same program: they open no window
+case "--filters": Blocker.build(Array(CommandLine.arguments.dropFirst(2)))
+case "mcp": Bridge.mcp()
+case "do": Bridge.command(Array(CommandLine.arguments.dropFirst(2)))
+default: break
+}
 let app = NSApplication.shared
 let browser = Browser()
 app.setActivationPolicy(.regular)

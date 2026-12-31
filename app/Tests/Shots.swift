@@ -12,8 +12,8 @@ func shoot(_ b: Browser, _ name: String, window: NSWindow? = nil) async {
   let shot = try? await page?.takeSnapshot(configuration: nil)
   out.lockFocus(); NSImage(cgImage: i, size: out.size).draw(in: NSRect(origin: .zero, size: out.size))
   if let shot, let page, bar.isHidden, b.blank.isHidden { let r = page.convert(page.bounds, to: nil); NSBezierPath(roundedRect: r, xRadius: Look.card, yRadius: Look.card).addClip(); shot.draw(in: r) }
-  if !b.offer.isHidden { let r = b.offer.convert(b.offer.bounds, to: nil), k = CGFloat(i.width) / out.size.width
-    if let c = i.cropping(to: CGRect(x: r.minX * k, y: (out.size.height - r.maxY) * k, width: r.width * k, height: r.height * k)) { NSBezierPath(roundedRect: r, xRadius: 24, yRadius: 24).setClip(); NSImage(cgImage: c, size: r.size).draw(in: r) } }
+  for v in [b.offer, b.plea] as [NSView] where !v.isHidden { let r = v.convert(v.bounds, to: nil), k = CGFloat(i.width) / out.size.width
+    if let c = i.cropping(to: CGRect(x: r.minX * k, y: (out.size.height - r.maxY) * k, width: r.width * k, height: r.height * k)) { NSBezierPath(roundedRect: r, xRadius: r.height / 2, yRadius: r.height / 2).setClip(); NSImage(cgImage: c, size: r.size).draw(in: r) } }
   out.unlockFocus()
   print(name, "window visible:", b.window.occlusionState.contains(.visible), "page:", shot?.size ?? .zero)
   try? NSBitmapImageRep(data: out.tiffRepresentation!)?.representation(using: .png, properties: [:])?.write(to: dir.appending(path: name + ".png"))
@@ -23,6 +23,13 @@ func runShots(_ b: Browser) async {
   let dark = ProcessInfo.processInfo.environment["DARK"] != nil, tag = dark ? "dark" : "light"
   NSApp.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
   UserDefaults.standard.removeObject(forKey: "theme")
+  if ProcessInfo.processInfo.environment["AGENT"] != nil { // an agent at work beside the person, and then asking for them
+    for u in ["https://www.apple.com/mac-mini/", "https://github.com/zontaggio/yeti"] { _ = b.open(URL(string: u)!, opener: nil, background: false) }
+    let mine = b.current!, a = Agent(b, name: "Claude Code", via: "Terminal", lasting: false); await wait(4)
+    for u in ["https://en.wikipedia.org/wiki/Yeti", "https://news.ycombinator.com", "https://www.openstreetmap.org/login"] { _ = try? await a.call("open", ["url": u]) }
+    b.select(mine); await wait(1.5); await shoot(b, "agent-\(tag)")
+    Task { _ = try? await a.call("ask_user", ["what": "Sign in to OpenStreetMap, please"]) }; await wait(2.5); await shoot(b, "agent-asks-\(tag)"); exit(0)
+  }
   await wait(7); await shoot(b, "window-\(tag)")
   if ProcessInfo.processInfo.environment["THEMES"] != nil {
     for t in Theme.all { b.peek(t); await wait(0.4); await shoot(b, "theme-\(t.id)-\(tag)") }

@@ -20,6 +20,10 @@ final class Tab: NSObject {
   var seen = Date()
   var group: Group?
   weak var opener: Tab?
+  var jar: WKWebsiteDataStore?       // an agent's own cookies; nil for the person's
+  var handed = false                 // to the person, who was asked to do something in it
+  var alone: Bool { jar != nil && !handed && group?.agent != nil } // an agent is at work: nobody is there to answer a dialog
+  var frames: [WKFrameInfo] = [], said: [String] = []  // what an agent needs to know of its page
   var popup = false         // made by window.open, so it may still talk to its opener
   unowned let app: Browser
 
@@ -53,7 +57,7 @@ final class Tab: NSObject {
   @discardableResult
   func wake(_ config: WKWebViewConfiguration? = nil) -> WKWebView {
     if let web { return web }
-    let w = Page(frame: app.pageBounds, configuration: config ?? app.extensions.configuration(for: url) ?? app.engine.configuration())
+    let w = Page(frame: app.pageBounds, configuration: config ?? app.extensions.configuration(for: url) ?? app.engine.configuration(jar))
     w.tab = self
     w.navigationDelegate = self; w.uiDelegate = self
     w.allowsBackForwardNavigationGestures = true
@@ -191,6 +195,7 @@ extension Tab: WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
     let scheme = u.scheme?.lowercased() ?? ""
     if !["http", "https", "about", "blob", "data", "file", Extensions.scheme].contains(scheme) {
       done(.cancel)
+      if alone { said.append("The page tried to open another app: \(u.absoluteString.prefix(80))"); return }
       if a.sourceFrame.isMainFrame || a.navigationType == .linkActivated { app.openOutside(u, from: host) }
       return
     }
@@ -219,7 +224,7 @@ extension Tab: WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
     liftCurtain(); state = nil
     if failure != nil { return app.tabChanged(self) } // a page that did not open is not history
     if let r = reading { reading = nil; w.callAsyncJavaScript(Reading.restore, arguments: ["saved": r], in: nil, in: Engine.world) { _ in } }
-    if let u = w.url { app.store.visit(u, w.title ?? "") }
+    if jar == nil, let u = w.url { app.store.visit(u, w.title ?? "") } // the history is the person's
     let h = host
     if app.store.icon(h) == nil {
       w.evaluateJavaScript("(()=>{const l=[...document.querySelectorAll('link[rel~=icon],link[rel=apple-touch-icon]')].filter(x=>!/svg/.test(x.type+x.href));return (l.find(x=>/32|48|64/.test(x.sizes))||l[0]||{href:location.origin+'/favicon.ico'}).href})()", in: nil, in: .defaultClient) { [weak self] r in
@@ -263,13 +268,15 @@ extension Tab: WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
   // MARK: windows, dialogs, permissions
 
   func webView(_ w: WKWebView, createWebViewWith c: WKWebViewConfiguration, for a: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
-    let t = app.open(nil, opener: self, background: false, config: c)
+    let t = app.open(nil, opener: self, background: alone && app.current !== self, config: c)
     t.popup = true; t.url = a.request.url
     return t.web
   }
   func webViewDidClose(_ w: WKWebView) { app.close(self, thenShow: opener, undoable: false) }
 
+  /// In an agent's own tab nobody is there to answer: it is told, and the page goes on.
   private func ask(_ title: String, _ text: String, _ buttons: [String], _ extra: NSView? = nil, _ done: @escaping (Bool) -> Void) {
+    if alone { let ok = extra == nil; said.append("\(title): “\(text.prefix(300))”. Answered \(ok ? buttons[0] : "Cancel")"); return done(ok) }
     let a = NSAlert(); a.messageText = title; a.informativeText = String(text.prefix(2000)); a.accessoryView = extra
     buttons.forEach { a.addButton(withTitle: $0) }
     app.select(self)
@@ -287,11 +294,12 @@ extension Tab: WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
     ask("\(f.securityOrigin.host) asks", p, ["OK", "Cancel"], t) { done($0 ? t.stringValue : nil) }
   }
   func webView(_ w: WKWebView, runOpenPanelWith p: WKOpenPanelParameters, initiatedByFrame f: WKFrameInfo, completionHandler done: @escaping ([URL]?) -> Void) {
+    if alone { said.append("The page wants a file. Only the user can choose one: use ask_user"); return done(nil) }
     let o = NSOpenPanel(); o.allowsMultipleSelection = p.allowsMultipleSelection; o.canChooseDirectories = p.allowsDirectories
     // A chosen file lives only in the page until it is sent.
     o.beginSheetModal(for: app.window) { [weak self] r in if r == .OK { self?.typed = true }; done(r == .OK ? o.urls : nil) }
   }
-  func webView(_ w: WKWebView, requestMediaCapturePermissionFor o: WKSecurityOrigin, initiatedByFrame f: WKFrameInfo, type: WKMediaCaptureType, decisionHandler done: @escaping (WKPermissionDecision) -> Void) { done(.prompt) }
+  func webView(_ w: WKWebView, requestMediaCapturePermissionFor o: WKSecurityOrigin, initiatedByFrame f: WKFrameInfo, type: WKMediaCaptureType, decisionHandler done: @escaping (WKPermissionDecision) -> Void) { done(alone ? .deny : .prompt) }
 
   // MARK: downloads
 
@@ -299,6 +307,7 @@ extension Tab: WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
   func webView(_ w: WKWebView, navigationResponse: WKNavigationResponse, didBecome d: WKDownload) { downloads += 1; d.delegate = self; app.keep(d, for: self) }
   func download(_ d: WKDownload, decideDestinationUsing r: URLResponse, suggestedFilename name: String, completionHandler done: @escaping (URL?) -> Void) {
     let safe = (name as NSString).lastPathComponent, ext = (safe as NSString).pathExtension, stem = (safe as NSString).deletingPathExtension
+    if alone { said.append("The page offered a file, \(safe), which agents cannot download"); return done(nil) }
     var u = app.downloadsDir.appending(path: safe), n = 2
     while FileManager.default.fileExists(atPath: u.path) { u = app.downloadsDir.appending(path: ext.isEmpty ? "\(stem) \(n)" : "\(stem) \(n).\(ext)"); n += 1 }
     app.downloadStarted(d, u); done(u)
@@ -348,14 +357,18 @@ final class Engine: NSObject, WKScriptMessageHandler {
 
   /// Pages wait for the blocker and for extensions, so both see the first page too.
   func ready(_ go: @escaping () -> Void) { Blocker.shared.ready { [self] in app?.extensions.ready(go) } }
-  func configuration() -> WKWebViewConfiguration {
+  func configuration(_ agents: WKWebsiteDataStore? = nil) -> WKWebViewConfiguration {
     let c = WKWebViewConfiguration()
     let v = ProcessInfo.processInfo.operatingSystemVersion // Safari carries the number of its macOS
     c.applicationNameForUserAgent = "Version/\(v.majorVersion).\(v.minorVersion) Safari/605.1.15"
     c.preferences.isElementFullscreenEnabled = true
     c.preferences.inactiveSchedulingPolicy = .throttle // suspending would stop a sign-in or upload left in the background
-    if let s = app?.jar { c.websiteDataStore = s }
-    c.webExtensionController = app?.extensions.controller
+    if let s = agents ?? app?.jar { c.websiteDataStore = s }
+    if agents == nil { c.webExtensionController = app?.extensions.controller } else { // extensions belong to the person's own pages
+      c.userContentController.addUserScript(WKUserScript(source: AgentPage.early, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .page))
+      c.userContentController.addUserScript(WKUserScript(source: "webkit.messageHandlers.frame.postMessage(0)", injectionTime: .atDocumentStart, forMainFrameOnly: false, in: Engine.world))
+      c.userContentController.add(Relay(self), contentWorld: Engine.world, name: "frame")
+    }
     c.userContentController.addUserScript(WKUserScript(source: Engine.typedScript, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: Engine.world))
     c.userContentController.add(Relay(self), contentWorld: Engine.world, name: "typed")
     return c
@@ -368,7 +381,8 @@ final class Engine: NSObject, WKScriptMessageHandler {
     w.rules.forEach(c.remove); want.forEach(c.add); w.rules = want // one by one: extensions keep theirs in the same place
   }
   func userContentController(_ c: WKUserContentController, didReceive m: WKScriptMessage) {
-    app?.tabs.first { $0.web === m.webView }?.typed = true
+    guard let t = app?.tabs.first(where: { $0.web === m.webView }) else { return }
+    if m.name == "typed" { t.typed = true } else if m.frameInfo.isMainFrame { t.frames = [] } else { t.frames.append(m.frameInfo) }
   }
   /// WebKit keeps message handlers strongly; this breaks the cycle.
   private final class Relay: NSObject, WKScriptMessageHandler {

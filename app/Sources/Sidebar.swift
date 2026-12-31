@@ -107,7 +107,10 @@ final class Sidebar: NSView {
         if hot || lifted { (lifted ? Look.selected : Look.hover).setFill(); NSBezierPath(roundedRect: r, xRadius: Look.rowRadius, yRadius: Look.rowRadius).fill() }
         Look.symbol(g.open ? "chevron.down" : "chevron.right", 9, g.color, in: NSRect(x: r.minX + 10, y: r.minY, width: 16, height: r.height))
         if naming?.group !== g { Look.text(g.name, .systemFont(ofSize: 12, weight: .semibold), Look.ink, in: NSRect(x: r.minX + 36, y: r.minY, width: r.width - 74, height: r.height)) }
-        if hot { Look.symbol("plus", 10, Look.soft, in: closeBox(r)) } else { Look.text("\(n)", Look.mono(11), Look.soft, in: NSRect(x: r.maxX - 40, y: r.minY, width: 30, height: r.height), right: true) }
+        if hot { Look.symbol(g.agent == nil ? "plus" : "stop.fill", 10, Look.soft, in: closeBox(r)) } else if let a = g.agent {
+          // The yeti watches: eyes open while the agent works, shut while it thinks.
+          let b = NSRect(x: r.maxX - 31, y: r.midY - 9, width: 18, height: 18); YetiView.draw(in: b, Look.soft, a.busy > 0 || a.busyAt.timeIntervalSinceNow > -2 ? Look.accent : Look.soft.withAlphaComponent(0.35))
+        } else { Look.text("\(n)", Look.mono(11), Look.soft, in: NSRect(x: r.maxX - 40, y: r.minY, width: 30, height: r.height), right: true) }
       case .ice(let n):
         if hover == i { Look.hover.setFill(); NSBezierPath(roundedRect: r, xRadius: Look.rowRadius, yRadius: Look.rowRadius).fill() }
         Look.text("On ice", .systemFont(ofSize: 12, weight: .semibold), Look.soft, in: NSRect(x: r.minX + 36, y: r.minY, width: r.width - 72, height: r.height))
@@ -164,7 +167,7 @@ final class Sidebar: NSView {
       switch rows[i].row {
       case .line: break
       case .group(let g, _):
-        if closeBox(rect(i)).contains(p) { return app.addTab(to: g) }
+        if closeBox(rect(i)).contains(p) { if let a = g.agent { return Agents.shared.stop(a) }; return app.addTab(to: g) }
         if e.clickCount == 2 { app.toggle(g); return rename(g) }
         trackDrag(g, p, rect(i)) { self.app.toggle(g) }
       case .ice: app.iceOpen.toggle(); app.sidebar.refresh()
@@ -197,6 +200,7 @@ final class Sidebar: NSView {
         needsDisplay = true
       }
       dragged = nil; needsDisplay = true
+      if moved, let t = o as? Tab { t.group?.agent?.lend(t) } // dropped in an agent's group
       if moved { app.changed() } else { click() }
     }
     override func otherMouseDown(with e: NSEvent) {
